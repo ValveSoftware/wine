@@ -2503,7 +2503,14 @@ typedef struct _MEMORY_REGION_INFORMATION
             ULONG MappedPageFile : 1;
             ULONG MappedPhysical : 1;
             ULONG DirectMapped : 1;
-            ULONG Reserved : 26;
+            ULONG SoftwareEnclave : 1;
+            ULONG PageSize64K : 1;
+            ULONG PlaceholderReservation : 1;
+            ULONG MappedAwe : 1;
+            ULONG MappedWriteWatch : 1;
+            ULONG PageSizeLarge : 1;
+            ULONG PageSizeHuge : 1;
+            ULONG Reserved : 19;
         } DUMMYSTRUCTNAME;
     } DUMMYUNIONNAME;
     SIZE_T RegionSize;

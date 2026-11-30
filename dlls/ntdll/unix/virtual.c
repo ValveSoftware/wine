@@ -6120,7 +6120,7 @@ static unsigned int get_basic_memory_info( HANDLE process, LPCVOID addr,
 }
 
 static unsigned int get_memory_region_info( HANDLE process, LPCVOID addr, MEMORY_REGION_INFORMATION *info,
-                                            SIZE_T len, SIZE_T *res_len )
+                                            SIZE_T len, SIZE_T *res_len, BOOL ex )
 {
     char *base, *region_start, *region_end;
     struct file_view *view;
@@ -6149,6 +6149,8 @@ static unsigned int get_memory_region_info( HANDLE process, LPCVOID addr, MEMORY
         info->AllocationBase = view->base;
         info->AllocationProtect = get_win32_prot( view->protect, view->protect );
         info->RegionType = 0; /* FIXME */
+        /* MemoryRegionInformationEx reports the region's kind as flags */
+        if (ex && (view->protect & VPROT_FREE_PLACEHOLDER)) info->PlaceholderReservation = 1;
         if (len >= FIELD_OFFSET(MEMORY_REGION_INFORMATION, CommitSize))
             info->RegionSize = view->size;
         if (len >= FIELD_OFFSET(MEMORY_REGION_INFORMATION, PartitionId))
@@ -6581,7 +6583,10 @@ NTSTATUS WINAPI NtQueryVirtualMemory( HANDLE process, LPCVOID addr,
             return get_memory_section_name( process, addr, buffer, len, res_len );
 
         case MemoryRegionInformation:
-            return get_memory_region_info( process, addr, buffer, len, res_len );
+            return get_memory_region_info( process, addr, buffer, len, res_len, FALSE );
+
+        case MemoryRegionInformationEx:
+            return get_memory_region_info( process, addr, buffer, len, res_len, TRUE );
 
         case MemoryImageInformation:
             return get_memory_image_info( process, addr, buffer, len, res_len );

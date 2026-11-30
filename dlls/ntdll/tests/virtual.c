@@ -3036,6 +3036,81 @@ static void test_query_region_information(void)
     NtClose(mapping);
 }
 
+static void test_query_region_information_ex(void)
+{
+#ifdef _WIN64
+    MEMORY_REGION_INFORMATION info;
+    LARGE_INTEGER offset, max_size;
+    SIZE_T size;
+    NTSTATUS status;
+    HANDLE mapping;
+    void *placeholder, *view, *plain;
+
+    if (!pNtAllocateVirtualMemoryEx || !pNtMapViewOfSectionEx)
+    {
+        win_skip("NtAllocateVirtualMemoryEx or NtMapViewOfSectionEx is not available.\n");
+        return;
+    }
+
+    /* A placeholder, split in two. */
+    size = 0x20000;
+    placeholder = NULL;
+    status = pNtAllocateVirtualMemoryEx(NtCurrentProcess(), &placeholder, &size, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
+            PAGE_NOACCESS, NULL, 0);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    size = 0x10000;
+    status = NtFreeVirtualMemory(NtCurrentProcess(), &placeholder, &size, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+
+    memset(&info, 0xcc, sizeof(info));
+    status = NtQueryVirtualMemory(NtCurrentProcess(), placeholder, MemoryRegionInformationEx, &info, sizeof(info), NULL);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    ok(info.AllocationBase == placeholder, "Unexpected base %p.\n", info.AllocationBase);
+    ok(info.RegionSize == 0x10000, "Unexpected region size %#Ix.\n", info.RegionSize);
+    ok(info.PlaceholderReservation, "Unexpected flag %d.\n", info.PlaceholderReservation);
+
+    /* A view mapped in place of the second half is no placeholder. */
+    max_size.QuadPart = 0x10000;
+    status = NtCreateSection(&mapping, SECTION_MAP_READ | SECTION_MAP_WRITE, NULL, &max_size, PAGE_READWRITE,
+            SEC_COMMIT, NULL);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    view = (char *)placeholder + 0x10000;
+    offset.QuadPart = 0;
+    size = 0x10000;
+    status = pNtMapViewOfSectionEx(mapping, NtCurrentProcess(), &view, &offset, &size, MEM_REPLACE_PLACEHOLDER,
+            PAGE_READWRITE, NULL, 0);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    memset(&info, 0xcc, sizeof(info));
+    status = NtQueryVirtualMemory(NtCurrentProcess(), view, MemoryRegionInformationEx, &info, sizeof(info), NULL);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    ok(info.AllocationBase == view, "Unexpected base %p.\n", info.AllocationBase);
+    ok(!info.PlaceholderReservation, "Unexpected flag %d.\n", info.PlaceholderReservation);
+
+    /* The first half still is one. */
+    memset(&info, 0xcc, sizeof(info));
+    status = NtQueryVirtualMemory(NtCurrentProcess(), placeholder, MemoryRegionInformationEx, &info, sizeof(info), NULL);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    ok(info.PlaceholderReservation, "Unexpected flag %d.\n", info.PlaceholderReservation);
+
+    /* An ordinary reservation is no placeholder. */
+    size = 0x10000;
+    plain = NULL;
+    status = NtAllocateVirtualMemory(NtCurrentProcess(), &plain, 0, &size, MEM_RESERVE, PAGE_NOACCESS);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    memset(&info, 0xcc, sizeof(info));
+    status = NtQueryVirtualMemory(NtCurrentProcess(), plain, MemoryRegionInformationEx, &info, sizeof(info), NULL);
+    ok(status == STATUS_SUCCESS, "Unexpected status %08lx.\n", status);
+    ok(!info.PlaceholderReservation, "Unexpected flag %d.\n", info.PlaceholderReservation);
+
+    size = 0;
+    NtFreeVirtualMemory(NtCurrentProcess(), &plain, &size, MEM_RELEASE);
+    NtUnmapViewOfSection(NtCurrentProcess(), view);
+    size = 0;
+    NtFreeVirtualMemory(NtCurrentProcess(), &placeholder, &size, MEM_RELEASE);
+    NtClose(mapping);
+#endif
+}
+
 static void test_query_image_information(void)
 {
     MEMORY_IMAGE_INFORMATION info;
@@ -3575,6 +3650,7 @@ START_TEST(virtual)
     test_invalid_syscalls();
     test_syscall_numbers();
     test_query_region_information();
+    test_query_region_information_ex();
     test_query_image_information();
     test_exec_memory_writes();
 }
