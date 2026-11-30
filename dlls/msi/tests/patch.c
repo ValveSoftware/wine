@@ -746,6 +746,9 @@ static void test_simple_patch( void )
     MsiCloseHandle( hdb );
     MsiCloseHandle( hpackage );
 
+    r = MsiApplyPatchA( mspfile, msifile, INSTALLTYPE_DEFAULT, NULL );
+    ok( r == ERROR_INVALID_PARAMETER, "expected ERROR_INVALID_PARAMETER, got %u\n", r );
+
     r = MsiApplyPatchA( mspfile, NULL, INSTALLTYPE_DEFAULT, NULL );
     ok( r == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %u\n", r );
 

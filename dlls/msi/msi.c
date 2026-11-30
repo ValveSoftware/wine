@@ -411,8 +411,10 @@ UINT WINAPI MsiApplyPatchW(LPCWSTR szPatchPackage, LPCWSTR szInstallPackage,
     TRACE("%s %s %d %s\n", debugstr_w(szPatchPackage), debugstr_w(szInstallPackage),
           eInstallType, debugstr_w(szCommandLine));
 
-    if (szInstallPackage || eInstallType == INSTALLTYPE_NETWORK_IMAGE ||
-        eInstallType == INSTALLTYPE_SINGLE_INSTANCE)
+    if (szInstallPackage && eInstallType == INSTALLTYPE_DEFAULT)
+        return ERROR_INVALID_PARAMETER;
+    else if (szInstallPackage && (eInstallType == INSTALLTYPE_NETWORK_IMAGE ||
+        eInstallType == INSTALLTYPE_SINGLE_INSTANCE))
     {
         FIXME("Only reading target products from patch\n");
         return ERROR_CALL_NOT_IMPLEMENTED;
