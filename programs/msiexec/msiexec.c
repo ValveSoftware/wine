@@ -1134,7 +1134,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	}
 	else if(FunctionPatch)
 	{
-		ReturnCode = MsiApplyPatchW(patch_unquoted, package_unquoted, InstallType, Properties);
+		ReturnCode = MsiApplyPatchW( patch_unquoted, InstallType ? package_unquoted : NULL, InstallType, Properties );
 	}
 	else if(FunctionDllRegisterServer)
 	{
