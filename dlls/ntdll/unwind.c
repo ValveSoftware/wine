@@ -83,7 +83,7 @@ static RTL_CRITICAL_SECTION dynamic_unwind_section = { &dynamic_unwind_debug, -1
 struct module_exception_dir_entry
 {
     void *exception_dir;
-    void *dllbase;
+    ULONG_PTR dllbase;
     DWORD size_of_image;
     DWORD exception_dir_size;
 };
@@ -114,9 +114,10 @@ void register_module_exception_directory( void *module )
 
     if (!(nt = RtlImageNtHeader( module ))) return;
     e.exception_dir = RtlImageDirectoryEntryToData( module, TRUE, IMAGE_DIRECTORY_ENTRY_EXCEPTION, &e.exception_dir_size );
-    if (!e.exception_dir) return;
     e.size_of_image = nt->OptionalHeader.SizeOfImage;
-    e.dllbase = module;
+    e.dllbase = (ULONG_PTR)module;
+
+    TRACE( "dll %#Ix-%#Ix, dir %p.\n", e.dllbase, e.dllbase + e.size_of_image, e.exception_dir );
 
     RtlEnterCriticalSection( &dynamic_unwind_section );
 
@@ -136,7 +137,7 @@ void register_module_exception_directory( void *module )
         }
     }
     for (i = 1; i < exception_dir_table.count; ++i)
-        if ((ULONG_PTR)module < (ULONG_PTR)exception_dir_table.entries[i].dllbase) break;
+        if ((ULONG_PTR)module < exception_dir_table.entries[i].dllbase) break;
     memmove( &exception_dir_table.entries[i + 1], &exception_dir_table.entries[i],
              sizeof(*exception_dir_table.entries) * (exception_dir_table.count - i) );
     exception_dir_table.entries[i] = e;
@@ -155,7 +156,7 @@ void unregister_module_exception_directory( void *module )
     RtlEnterCriticalSection( &dynamic_unwind_section );
     for (i = 1; i < exception_dir_table.count; ++i)
     {
-        if (module == exception_dir_table.entries[i].dllbase)
+        if (module == (void *)exception_dir_table.entries[i].dllbase)
         {
             NtProtectVirtualMemory( NtCurrentProcess(), &addr, &size, PAGE_READWRITE, &old_prot );
             memmove( &exception_dir_table.entries[i], &exception_dir_table.entries[i + 1],
@@ -341,25 +342,83 @@ BOOLEAN CDECL RtlDeleteFunctionTable( RUNTIME_FUNCTION *table )
 }
 
 
+static BOOL search_exception_dir_table( ULONG_PTR pc, ULONG_PTR *dllbase, PRUNTIME_FUNCTION *func, ULONG *len )
+{
+    struct module_exception_dir_entry *e;
+    int l, r, p;
+
+    RtlEnterCriticalSection( &dynamic_unwind_section );
+    if (exception_dir_table.count == MAX_MODULE_EXCEPTION_DIR_ENTRIES || !exception_dir_table.count)
+    {
+        RtlLeaveCriticalSection( &dynamic_unwind_section );
+        return FALSE;
+    }
+    e = &exception_dir_table.entries[0];
+    if (pc >= e->dllbase && pc < e->dllbase + e->size_of_image)
+    {
+        *dllbase = e->dllbase;
+        *func = e->exception_dir;
+        *len = e->exception_dir_size;
+        goto done;
+    }
+    if (exception_dir_table.count < 2) goto done;
+    l = 1;
+    r = exception_dir_table.count;
+    while (l != r)
+    {
+        p = (l + r) / 2;
+        e = &exception_dir_table.entries[p];
+        if (pc < e->dllbase)
+        {
+            r = p;
+            continue;
+        }
+        if (pc >= e->dllbase + e->size_of_image)
+        {
+            l = p + 1;
+            continue;
+        }
+        *dllbase = e->dllbase;
+        *func = e->exception_dir;
+        *len = e->exception_dir_size;
+        break;
+    }
+done:
+    RtlLeaveCriticalSection( &dynamic_unwind_section );
+    return TRUE;
+}
+
+
 /**********************************************************************
  *              RtlLookupFunctionTable   (NTDLL.@)
  */
 PRUNTIME_FUNCTION WINAPI RtlLookupFunctionTable( ULONG_PTR pc, ULONG_PTR *base, ULONG *len )
 {
-    LDR_DATA_TABLE_ENTRY *module;
+    ULONG_PTR dllbase = 0;
+    PRUNTIME_FUNCTION func = NULL;
+    BOOL exception_table_valid;
 
-    if (LdrFindEntryForAddress( (void *)pc, &module )) return NULL;
-    *base = (ULONG_PTR)module->DllBase;
+    if ((exception_table_valid = search_exception_dir_table( pc, &dllbase, &func, len )) && !dllbase) return NULL;
+    if (!exception_table_valid)
+    {
+        LDR_DATA_TABLE_ENTRY *module;
+
+        if (LdrFindEntryForAddress( (void *)pc, &module )) return NULL;
+        dllbase = (ULONG_PTR)module->DllBase;
+    }
+
+    *base = dllbase;
 #ifdef __arm64ec__
     if (RtlIsEcCode( pc ))
     {
-        IMAGE_ARM64EC_METADATA *metadata = arm64ec_get_module_metadata( module->DllBase );
+        IMAGE_ARM64EC_METADATA *metadata = arm64ec_get_module_metadata( (HMODULE)dllbase );
         if (!metadata) return NULL;
         *len = metadata->ExtraRFETableSize;
         return (RUNTIME_FUNCTION *)(*base + metadata->ExtraRFETable);
     }
 #endif
-    return RtlImageDirectoryEntryToData( module->DllBase, TRUE, IMAGE_DIRECTORY_ENTRY_EXCEPTION, len );
+    if (exception_table_valid) return func;
+    return RtlImageDirectoryEntryToData( (void *)dllbase, TRUE, IMAGE_DIRECTORY_ENTRY_EXCEPTION, len );
 }
 
 
