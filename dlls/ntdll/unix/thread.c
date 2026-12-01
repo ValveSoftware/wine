@@ -1318,7 +1318,11 @@ NTSTATUS init_thread_stack( TEB *teb, ULONG_PTR limit, SIZE_T reserve_size, SIZE
 #endif
 
     /* native stack */
+#ifdef _WIN64
+    if ((status = virtual_alloc_thread_stack( &stack, 0x500000, limit, reserve_size, commit_size, TRUE )))
+#else
     if ((status = virtual_alloc_thread_stack( &stack, 0, limit, reserve_size, commit_size, TRUE )))
+#endif
         return status;
     teb->Tib.StackBase = stack.StackBase;
     teb->Tib.StackLimit = stack.StackLimit;
