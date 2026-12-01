@@ -281,8 +281,8 @@ BOOL WINAPI CreateEnvironmentBlock( LPVOID* lpEnvironment,
     {
         TOKEN_USER *token_user = NULL;
         SID_NAME_USE use;
-        WCHAR *sidW, domain[MAX_PATH];
-        DWORD size, domain_size = ARRAY_SIZE(domain);
+        WCHAR *sidW;
+        DWORD size, tmp=0;
 
         if (GetTokenInformation(hToken, TokenUser, NULL, 0, &len) ||
                 GetLastError()!=ERROR_INSUFFICIENT_BUFFER ||
@@ -300,7 +300,7 @@ BOOL WINAPI CreateEnvironmentBlock( LPVOID* lpEnvironment,
 
         size = UNICODE_STRING_MAX_CHARS-len;
         if (LookupAccountSidW(NULL, token_user->User.Sid,
-                    buf+len, &size, domain, &domain_size, &use))
+                    buf+len, &size, NULL, &tmp, &use))
         {
             set_env_var(&env, L"USERNAME", buf+len);
             if (len) set_env_var(&env, L"USERPROFILE", buf);
