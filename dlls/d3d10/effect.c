@@ -1224,6 +1224,14 @@ static HRESULT d3d10_effect_variable_get_raw_value(struct d3d10_effect_variable 
         v = v->buffer;
     }
 
+    if (!v->u.buffer.local_buffer)
+    {
+        /* e.g. annotations with unhandled object types are parsed without value
+         * storage; reading them has to fail instead of copying from NULL. */
+        WARN("Variable has no value storage.\n");
+        return D3DERR_INVALIDCALL;
+    }
+
     memcpy(data, v->u.buffer.local_buffer + offset, count);
 
     return S_OK;
@@ -2396,6 +2404,33 @@ static HRESULT parse_fx10_annotation(const char *data, size_t data_size,
                 ERR("Failed to copy name.\n");
                 return E_OUTOFMEMORY;
             }
+            break;
+
+        case D3D10_SVT_BOOL:
+        case D3D10_SVT_INT:
+        case D3D10_SVT_UINT:
+        case D3D10_SVT_FLOAT:
+            /* The blob stores the scalar as a single DWORD at offset. Allocate storage
+             * for it; the annotation is its own value buffer, like FX11 numeric data. */
+            if (a->type->size_packed != sizeof(uint32_t))
+            {
+                FIXME("Unhandled annotation object type %#x, packed size %u.\n",
+                        a->type->basetype, a->type->size_packed);
+                break;
+            }
+            if (offset + sizeof(uint32_t) > data_size)
+            {
+                ERR("Failed to read annotation value.\n");
+                return E_FAIL;
+            }
+            if (!(a->u.buffer.local_buffer = calloc(1, sizeof(uint32_t))))
+            {
+                ERR("Failed to allocate annotation value memory.\n");
+                return E_OUTOFMEMORY;
+            }
+            memcpy(a->u.buffer.local_buffer, data + offset, sizeof(uint32_t));
+            a->data_size = sizeof(uint32_t);
+            a->buffer = a;
             break;
 
         default:
@@ -4465,6 +4500,14 @@ static void d3d10_effect_variable_destroy(struct d3d10_effect_variable *v)
                 free(v->u.buffer.local_buffer);
                 break;
 
+            case D3D10_SVT_BOOL:
+            case D3D10_SVT_INT:
+            case D3D10_SVT_UINT:
+            case D3D10_SVT_FLOAT:
+                if (v->flag & D3D10_EFFECT_VARIABLE_ANNOTATION)
+                    free(v->u.buffer.local_buffer);
+                break;
+
             default:
                 break;
         }
@@ -5721,6 +5764,11 @@ static struct ID3D10EffectConstantBuffer * STDMETHODCALLTYPE d3d10_effect_variab
     struct d3d10_effect_variable *This = impl_from_ID3D10EffectVariable(iface);
 
     TRACE("iface %p\n", iface);
+
+    /* Annotations own their value storage (buffer == self); they have no parent
+     * constant buffer, so return the null buffer like other parentless variables. */
+    if (This->buffer == This)
+        return (ID3D10EffectConstantBuffer *)&null_local_buffer.ID3D10EffectVariable_iface;
 
     return (ID3D10EffectConstantBuffer *)&This->buffer->ID3D10EffectVariable_iface;
 }
