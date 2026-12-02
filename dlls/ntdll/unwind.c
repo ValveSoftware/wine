@@ -411,7 +411,7 @@ PRUNTIME_FUNCTION WINAPI RtlLookupFunctionTable( ULONG_PTR pc, ULONG_PTR *base, 
 #ifdef __arm64ec__
     if (RtlIsEcCode( pc ))
     {
-        IMAGE_ARM64EC_METADATA *metadata = arm64ec_get_module_metadata( dllbase );
+        IMAGE_ARM64EC_METADATA *metadata = arm64ec_get_module_metadata( (HMODULE)dllbase );
         if (!metadata) return NULL;
         *len = metadata->ExtraRFETableSize;
         return (RUNTIME_FUNCTION *)(*base + metadata->ExtraRFETable);
