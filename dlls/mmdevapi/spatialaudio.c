@@ -483,10 +483,18 @@ static HRESULT WINAPI SAORS_EndUpdatingAudioObjects(ISpatialAudioObjectRenderStr
                 TRACE("SAO %p was not updated, deactivating.\n", object);
                 object->is_active = FALSE;
             }
-            if(object->type != AudioObjectType_Dynamic)
+            else if (!(object->is_active && object->updated))
+            {
+                TRACE("SAO %p active %d, updated %d.\n", object, object->is_active, object->updated);
+            }
+            else if (object->type != AudioObjectType_Dynamic)
+            {
                 mix_static_object(This, object);
+            }
             else
+            {
                 WARN("Don't know how to mix dynamic object yet. %p\n", object);
+            }
         }
 
         hr = IAudioRenderClient_ReleaseBuffer(This->render, This->update_frames, 0);
