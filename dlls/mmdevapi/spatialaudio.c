@@ -94,6 +94,9 @@ struct SpatialAudioObjectImpl {
     float *buf;
 
     struct list entry;
+    BOOL is_active;
+    BOOL started;
+    BOOL updated;
 };
 
 struct SpatialAudioStreamImpl {
@@ -212,6 +215,8 @@ static HRESULT WINAPI SAO_GetBuffer(ISpatialAudioObject *iface,
     *buffer = (BYTE *)This->buf;
     *bytes = This->sa_stream->update_frames *
         This->sa_stream->sa_client->object_fmtex.Format.nBlockAlign;
+    This->started = TRUE;
+    This->updated = TRUE;
 
     LeaveCriticalSection(&This->sa_stream->lock);
 
@@ -228,8 +233,13 @@ static HRESULT WINAPI SAO_SetEndOfStream(ISpatialAudioObject *iface, UINT32 fram
 static HRESULT WINAPI SAO_IsActive(ISpatialAudioObject *iface, BOOL *active)
 {
     SpatialAudioObjectImpl *This = impl_from_ISpatialAudioObject(iface);
-    FIXME("(%p)->(%p)\n", This, active);
-    return E_NOTIMPL;
+
+    TRACE("(%p)->(%p)\n", This, active);
+
+    EnterCriticalSection(&This->sa_stream->lock);
+    *active = This->is_active;
+    LeaveCriticalSection(&This->sa_stream->lock);
+    return S_OK;
 }
 
 static HRESULT WINAPI SAO_GetAudioObjectType(ISpatialAudioObject *iface,
@@ -419,6 +429,7 @@ static HRESULT WINAPI SAORS_BeginUpdatingAudioObjects(ISpatialAudioObjectRenderS
 
         LIST_FOR_EACH_ENTRY(object, &This->objects, SpatialAudioObjectImpl, entry){
             memset(object->buf, 0, This->update_frames * This->sa_client->object_fmtex.Format.nBlockAlign);
+            object->updated = FALSE;
         }
     }else if (!fixme_once){
         fixme_once = TRUE;
@@ -467,6 +478,11 @@ static HRESULT WINAPI SAORS_EndUpdatingAudioObjects(ISpatialAudioObjectRenderStr
 
     if(This->update_frames > 0){
         LIST_FOR_EACH_ENTRY(object, &This->objects, SpatialAudioObjectImpl, entry){
+            if (object->started && !object->updated)
+            {
+                TRACE("SAO %p was not updated, deactivating.\n", object);
+                object->is_active = FALSE;
+            }
             if(object->type != AudioObjectType_Dynamic)
                 mix_static_object(This, object);
             else
@@ -508,6 +524,7 @@ static HRESULT WINAPI SAORS_ActivateSpatialAudioObject(ISpatialAudioObjectRender
     obj->ISpatialAudioObject_iface.lpVtbl = &ISpatialAudioObject_vtbl;
     obj->ref = 1;
     obj->type = type;
+    obj->is_active = TRUE;
     if(type == AudioObjectType_None){
         FIXME("AudioObjectType_None not implemented yet!\n");
         obj->static_idx = ~0;
