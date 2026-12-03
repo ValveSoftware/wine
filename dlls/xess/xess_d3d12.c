@@ -41,6 +41,32 @@
 #include "vkd3d-proton-interop.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(xess);
+WINE_DEFAULT_DEBUG_CHANNEL(winediag);
+
+DEFINE_GUID(IID_ID3D12GraphicsCommandListExt_vkd3d, )
+
+/**Some games wrap the ID3D12GraphicsCommandList COM object, like The Last of Us Part II integrates NV Streamline.
+ * If game passed the wrapped ID3D12GraphicsCommandList to some XeSS api like xessD3D12Execute, it would return error
+ * and stop to execute due to vkd3d can't recognize the wrapped command list. We add a helper function to unwrap.
+ * If the passed d3d12 command list object is the native one, then this helper will return itself like a no-op.
+ */
+static ID3D12CommandList *xess_d3d12_get_native_command_list(ID3D12GraphicsCommandList *list)
+{
+    ID3D12CommandList *native = NULL;
+    IUnknown *ext;
+    if (FAILED(ID3D12GraphicsCommandList_QueryInterface(list, &IID_ID3D12GraphicsCommandListExt_vkd3d, (void **)&ext)))
+        return NULL;
+
+    if (FAILED(IUnknown_QueryInterface(ext, &IID_ID3D12CommandList, (void **)&native)))
+        return NULL;
+
+    IUnknown_Release(ext);
+
+    if (native && native != (ID3D12CommandList *)list)
+        TRACE("Using native command list %p for wrapped command list %p\n", native, list);
+    
+    return native;
+}
 
 static bool xess_disable_image_view_cache_enabled(void)
 {
