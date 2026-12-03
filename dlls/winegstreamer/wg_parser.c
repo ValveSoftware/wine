@@ -826,6 +826,8 @@ static gboolean sink_event_cb(GstPad *pad, GstObject *parent, GstEvent *event)
             }
 
             pthread_mutex_lock(&parser->mutex);
+            if (stream->current_caps)
+                gst_caps_unref(stream->current_caps);
             stream->current_caps = gst_caps_ref(caps);
             stream->fix_align = fix_nv12 || fix_yv12;
             pthread_mutex_unlock(&parser->mutex);
