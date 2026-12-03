@@ -89,6 +89,9 @@ struct desktop
     unsigned int         clip_flags;       /* last cursor clip flags */
     user_handle_t        cursor_win;       /* window that contains the cursor */
     desktop_shm_t       *shared;           /* desktop session shared memory */
+    struct timeout_user *update_cursor_pos_timeout; /* timeout for queueing WM_MOUSEMOVE for cursor pos change. */
+    int                  update_cursor_pos_x;       /* x of the last cursor pos update */
+    int                  update_cursor_pos_y;       /* y of the last cursor pos update */
 };
 
 /* user handles functions */
