@@ -212,6 +212,12 @@ static HRESULT WINAPI SAO_GetBuffer(ISpatialAudioObject *iface,
         return SPTLAUDCLNT_E_OUT_OF_ORDER;
     }
 
+    if(!This->is_active){
+        LeaveCriticalSection(&This->sa_stream->lock);
+        WARN("%p is not active.\n", This);
+        return SPTLAUDCLNT_E_RESOURCES_INVALIDATED;
+    }
+
     *buffer = (BYTE *)This->buf;
     *bytes = This->sa_stream->update_frames *
         This->sa_stream->sa_client->object_fmtex.Format.nBlockAlign;
