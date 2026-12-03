@@ -248,7 +248,8 @@ static unsigned int last_input_time;
 static struct cursor_pos cursor_history[64];
 static unsigned int cursor_history_latest;
 
-static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue );
+static void prepend_cursor_history( int x, int y, unsigned int time, lparam_t info );
+static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue, int skip_history );
 static void free_message( struct message *msg );
 
 /* set the caret window in a given thread input, requires write lock on the thread input shared member */
@@ -540,7 +541,7 @@ static void queue_cursor_message( struct desktop *desktop, user_handle_t win, un
     msg->x = desktop_shm->cursor.x;
     msg->y = desktop_shm->cursor.y;
     if (!(msg->win = win) && (input = desktop->foreground_input)) msg->win = input->shared->active;
-    queue_hardware_message( desktop, msg, 1 );
+    queue_hardware_message( desktop, msg, 1, 0 );
 }
 
 static struct thread_input *get_desktop_cursor_thread_input( struct desktop *desktop )
@@ -611,25 +612,38 @@ static void update_desktop_cursor_handle( struct desktop *desktop, struct thread
     }
 }
 
-/* set the cursor position and queue the corresponding mouse message */
-static void set_cursor_pos( struct desktop *desktop, int x, int y )
+static void set_cursor_pos_queue_message( void *private )
 {
     static const struct hw_msg_source source = { IMDT_UNAVAILABLE, IMO_SYSTEM };
-    const struct rawinput_device *device;
+    struct desktop *desktop = private;
     struct message *msg;
 
-    if ((device = current->process->rawinput_mouse) && (device->flags & RIDEV_NOLEGACY))
-    {
-        update_desktop_cursor_pos( desktop, 0, x, y );
-        return;
-    }
+    desktop->update_cursor_pos_timeout = NULL;
 
     if (!(msg = alloc_hardware_message( 0, source, get_tick_count(), 0 ))) return;
 
     msg->msg = WM_MOUSEMOVE;
-    msg->x   = x;
-    msg->y   = y;
-    queue_hardware_message( desktop, msg, 1 );
+    msg->x   = desktop->update_cursor_pos_x;
+    msg->y   = desktop->update_cursor_pos_y;
+    queue_hardware_message( desktop, msg, 1, 1 );
+}
+
+/* set the cursor position and queue the corresponding mouse message */
+static void set_cursor_pos( struct desktop *desktop, int x, int y )
+{
+    const struct rawinput_device *device;
+    static const timeout_t interval = TICKS_PER_SEC / 240;
+
+    update_desktop_cursor_pos( desktop, 0, x, y );
+    if ((device = current->process->rawinput_mouse) && (device->flags & RIDEV_NOLEGACY))
+        return;
+
+    prepend_cursor_history( x, y, get_tick_count(), 0xff515700 );
+    desktop->update_cursor_pos_x = x;
+    desktop->update_cursor_pos_y = y;
+    if (!desktop->update_cursor_pos_timeout)
+        desktop->update_cursor_pos_timeout = add_timeout_user( (current_time / interval + 1) * interval,
+                                                               set_cursor_pos_queue_message, desktop );
 }
 
 /* sync cursor position after window change */
@@ -1036,7 +1050,7 @@ static void store_message_result( struct message_result *res, lparam_t result, u
         if (!error && result)  /* rejected by the hook */
             free_message( res->hardware_msg );
         else
-            queue_hardware_message( res->desktop, res->hardware_msg, 0 );
+            queue_hardware_message( res->desktop, res->hardware_msg, 0, 0 );
 
         res->hardware_msg = NULL;
     }
@@ -1915,7 +1929,7 @@ static unsigned int get_rawinput_device_flags( struct process *process, struct m
 }
 
 /* queue a hardware message into a given thread input */
-static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue )
+static void queue_hardware_message( struct desktop *desktop, struct message *msg, int always_queue, int skip_history )
 {
     desktop_shm_t *desktop_shm = desktop->shared;
     user_handle_t win;
@@ -1927,6 +1941,11 @@ static void queue_hardware_message( struct desktop *desktop, struct message *msg
 
     update_desktop_key_state( desktop, msg->msg, msg->wparam );
     last_input_time = get_tick_count();
+    if (msg->msg == WM_MOUSEMOVE && desktop->update_cursor_pos_timeout)
+    {
+        remove_timeout_user( desktop->update_cursor_pos_timeout );
+        desktop->update_cursor_pos_timeout = NULL;
+    }
     if (msg->msg != WM_MOUSEMOVE) always_queue = 1;
 
     switch ((msg_bit = get_hardware_msg_bit( msg->msg )))
@@ -1938,7 +1957,7 @@ static void queue_hardware_message( struct desktop *desktop, struct message *msg
             msg->lparam &= ~(KF_EXTENDED << 16);
         break;
     case QS_MOUSEMOVE:
-        prepend_cursor_history( msg->x, msg->y, msg->time, msg_data->info );
+        if (!skip_history) prepend_cursor_history( msg->x, msg->y, msg->time, msg_data->info );
         /* fallthrough */
     case QS_MOUSEBUTTON:
         if (update_desktop_cursor_pos( desktop, msg->win, msg->x, msg->y )) always_queue = 1;
@@ -2229,7 +2248,7 @@ static void queue_rawinput_message( struct desktop *desktop, struct process *pro
         msg->lparam = raw_msg->rawinput.device;
     }
 
-    queue_hardware_message( desktop, msg, 1 );
+    queue_hardware_message( desktop, msg, 1, 0 );
 }
 
 static void dispatch_rawinput_message( struct desktop *desktop, struct rawinput_message *raw_msg )
@@ -2341,10 +2360,10 @@ static int queue_mouse_message( struct desktop *desktop, user_handle_t win, cons
         if (!(flags & ((1 << ARRAY_SIZE( messages )) - 1)))
         {
             if (!(wait = send_hook_ll_message( desktop, msg, WH_MOUSE_LL, wparam, sender )))
-                queue_hardware_message( desktop, msg, 0 );
+                queue_hardware_message( desktop, msg, 0, 0 );
         }
         else if (!send_hook_ll_message( desktop, msg, WH_MOUSE_LL, wparam, NULL ))
-            queue_hardware_message( desktop, msg, 0 );
+            queue_hardware_message( desktop, msg, 0, 0 );
     }
     return wait;
 }
@@ -2534,7 +2553,7 @@ static int queue_keyboard_message( struct desktop *desktop, user_handle_t win, c
     msg->lparam = (flags << 16) | lparam | 1u /* repeat count */;
 
     if (!(wait = send_hook_ll_message( desktop, msg, WH_KEYBOARD_LL, lparam | hook_vkey, sender )))
-        queue_hardware_message( desktop, msg, 1 );
+        queue_hardware_message( desktop, msg, 1, 0 );
 
     return wait;
 }
@@ -2587,7 +2606,7 @@ static void queue_mouse_message_from_pointer( struct desktop *desktop, unsigned 
     msg->y         = y;
 
     if (!send_hook_ll_message( desktop, msg, WH_MOUSE_LL, 0, NULL ))
-        queue_hardware_message( desktop, msg, 1 );
+        queue_hardware_message( desktop, msg, 1, 0 );
 }
 
 static int track_mouse_message_from_pointer( struct thread_input *input, unsigned int pointer_id,
@@ -2708,7 +2727,7 @@ static void queue_pointer_message( struct pointer *pointer, int repeated )
         msg->x         = desktop_shm->cursor.x;
         msg->y         = desktop_shm->cursor.y;
 
-        queue_hardware_message( desktop, msg, 1 );
+        queue_hardware_message( desktop, msg, 1, 0 );
     }
 
     if (desktop->foreground_input
@@ -2781,7 +2800,7 @@ static void queue_custom_hardware_message( struct desktop *desktop, user_handle_
     msg->x         = desktop_shm->cursor.x;
     msg->y         = desktop_shm->cursor.y;
 
-    queue_hardware_message( desktop, msg, 1 );
+    queue_hardware_message( desktop, msg, 1, 0 );
 }
 
 /* check message filter for a hardware message */

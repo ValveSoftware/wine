@@ -6380,7 +6380,7 @@ static void test_SetCursorPos(void)
             break;
         }
     }
-    todo_wine ok( delayed || broken( !delayed ) /* Before Win10 1709. */, "SetCursorPos triggers WM_MOUSEMOVE at once.\n" );
+    ok( delayed || broken( !delayed ) /* Before Win10 1709. */, "SetCursorPos triggers WM_MOUSEMOVE at once.\n" );
     if (delayed)
     {
         start_tick = GetTickCount();
