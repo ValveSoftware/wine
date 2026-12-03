@@ -79,6 +79,7 @@ static gboolean audio_conv_bin_sink_event(GstPad *pad, GstObject *parent, GstEve
         {
             rate_caps = gst_caps_new_simple("audio/x-raw", "rate", G_TYPE_INT, override_rate, NULL);
             g_object_set(bin->caps_setter, "caps", rate_caps, NULL);
+            gst_caps_unref(rate_caps);
         }
         else
         {
