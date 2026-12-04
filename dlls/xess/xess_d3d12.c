@@ -41,14 +41,18 @@
 #include "vkd3d-proton-interop.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(xess);
-WINE_DEFAULT_DEBUG_CHANNEL(winediag);
+WINE_DECLARE_DEBUG_CHANNEL(winediag);
 
-DEFINE_GUID(IID_ID3D12GraphicsCommandListExt_vkd3d, )
+DEFINE_GUID(IID_ID3D12GraphicsCommandListExt_vkd3d, 0x77a86b09, 0x2bea, 0x4801, 0xb8, 0x9a, 0x37, 0x64, 0x8e, 0x10, 0x4a, 0xf1);
 
 /**Some games wrap the ID3D12GraphicsCommandList COM object, like The Last of Us Part II integrates NV Streamline.
  * If game passed the wrapped ID3D12GraphicsCommandList to some XeSS api like xessD3D12Execute, it would return error
  * and stop to execute due to vkd3d can't recognize the wrapped command list. We add a helper function to unwrap.
  * If the passed d3d12 command list object is the native one, then this helper will return itself like a no-op.
+ * 
+ * Note, I went though every D3D12 object the thunk receives. 
+ * Streamline's source has proxy classes only for the device, command queue and command list, plus DXGI.
+ * Only the command list needs this special handling.
  */
 static ID3D12CommandList *xess_d3d12_get_native_command_list(ID3D12GraphicsCommandList *list)
 {
@@ -1145,6 +1149,7 @@ xess_result_t CDECL xessD3D12Execute(xess_context_handle_t hContext,
     xess_result_t result;
     ID3D12Device *pDevice = NULL;
     ID3D12DXVKInteropDevice3 *interop = NULL;
+    ID3D12CommandList *native_command_list = NULL;
     VkCommandBuffer vk_command_buffer = VK_NULL_HANDLE;
     xess_vk_execute_params_t vk_exec_params;
     struct xess_vk_execute_params unix_params;
@@ -1217,11 +1222,19 @@ xess_result_t CDECL xessD3D12Execute(xess_context_handle_t hContext,
     }
     TRACE("Got Vulkan function pointer pfn_vkCreateImageView=%p\n", pfn_vkCreateImageView);
 
-    /* Get Vulkan command buffer from D3D12 command list */
-    hr = ID3D12DXVKInteropDevice3_BeginVkCommandBufferInterop(interop, (ID3D12CommandList*)pCommandList, &vk_command_buffer);
+    /* Get Vulkan command buffer from native D3D12 command list */
+    if (!(native_command_list = xess_d3d12_get_native_command_list(pCommandList)))
+    {
+        WARN("Command list %p does not expose vkd3d-proton's command list extension.\n", pCommandList);
+        native_command_list = (ID3D12CommandList*)pCommandList;
+        ID3D12CommandList_AddRef(native_command_list);
+    }
+
+    hr = ID3D12DXVKInteropDevice3_BeginVkCommandBufferInterop(interop, native_command_list, &vk_command_buffer);
     if (FAILED(hr))
     {
         WARN("Failed to get VkCommandBuffer: %#lx\n", hr);
+        ID3D12CommandList_Release(native_command_list);
         ID3D12DXVKInteropDevice3_Release(interop);
         ID3D12Device_Release(pDevice);
         return XESS_RESULT_ERROR_UNKNOWN;
@@ -1342,8 +1355,9 @@ cleanup:
 
     /* End Vulkan command buffer interop */
     if (vk_command_buffer != VK_NULL_HANDLE)
-        ID3D12DXVKInteropDevice3_EndVkCommandBufferInterop(interop, (ID3D12CommandList*)pCommandList);
+        ID3D12DXVKInteropDevice3_EndVkCommandBufferInterop(interop, native_command_list);
 
+    ID3D12CommandList_Release(native_command_list);
     ID3D12DXVKInteropDevice3_Release(interop);
     ID3D12Device_Release(pDevice);
     TRACE("xessVKExecute result: %s (0x%x)\n", xess_result_to_string(result), result);
