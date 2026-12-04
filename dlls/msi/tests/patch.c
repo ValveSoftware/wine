@@ -664,7 +664,7 @@ static void test_simple_patch( void )
 {
     UINT r;
     DWORD size;
-    char path[MAX_PATH], install_source[MAX_PATH], buffer[32];
+    char path[MAX_PATH], install_source[MAX_PATH], buffer[32], cmd[MAX_PATH], patch_path[MAX_PATH];
     const char *query;
     WCHAR pathW[MAX_PATH];
     MSIHANDLE hpackage, hdb, hview, hrec;
@@ -701,6 +701,10 @@ static void test_simple_patch( void )
     strcpy( path, CURR_DIR );
     strcat( path, "\\" );
     strcat( path, msifile );
+
+    strcpy( patch_path, CURR_DIR );
+    strcat( patch_path, "\\" );
+    strcat( patch_path, mspfile );
 
     r = MsiOpenPackageA( path, &hpackage );
     ok( r == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %u\n", r );
@@ -752,8 +756,18 @@ static void test_simple_patch( void )
     r = MsiApplyPatchA( mspfile, NULL, INSTALLTYPE_DEFAULT, NULL );
     ok( r == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %u\n", r );
 
+    r = MsiApplyPatchA( mspfile, msifile, INSTALLTYPE_SINGLE_INSTANCE, NULL );
+    ok( r == ERROR_PATCH_TARGET_NOT_FOUND, "expected ERROR_PATCH_TARGET_NOT_FOUND, got %u\n", r );
+
     r = MsiApplyPatchA( mspfile, "{913B8D18-FBB6-4CAC-A239-C74C11E3FA74}", INSTALLTYPE_SINGLE_INSTANCE, NULL );
     ok( r == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %u\n", r );
+
+    snprintf( cmd, MAX_PATH, "PATCH=\"%s\" REINSTALL=ALL REINSTALLMODE=omus", patch_path );
+    r = MsiConfigureProductExA( "{913B8D18-FBB6-4CAC-A239-C74C11E3FA74}", INSTALLLEVEL_DEFAULT, INSTALLSTATE_DEFAULT, cmd );
+    ok( r == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %u\n", r );
+
+    r = MsiConfigureProductExA( msifile, INSTALLLEVEL_DEFAULT, INSTALLSTATE_DEFAULT, cmd );
+    ok( r == ERROR_INVALID_PARAMETER, "expected ERROR_SUCCESS, got %u\n", r );
 
     size = get_pf_file_size( "msitest\\patch.txt" );
     ok( size == 1002, "expected 1002, got %lu\n", size );

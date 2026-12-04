@@ -356,6 +356,16 @@ done:
     return r;
 }
 
+static BOOL is_productcode(const WCHAR *pc)
+{
+    GUID guid;
+
+    if (!pc || lstrlenW(pc) != GUID_SIZE - 1)
+        return FALSE;
+
+    return !CLSIDFromString(pc, &guid);
+}
+
 static UINT MSI_ApplyPatchW(LPCWSTR szPatchPackage, LPCWSTR szProductCode, LPCWSTR szCommandLine)
 {
     UINT i, r = ERROR_FUNCTION_FAILED;
@@ -418,6 +428,8 @@ UINT WINAPI MsiApplyPatchW(LPCWSTR szPatchPackage, LPCWSTR szInstallPackage,
         FIXME("Only reading target products from patch\n");
         return ERROR_CALL_NOT_IMPLEMENTED;
     }
+    else if (szInstallPackage && eInstallType == INSTALLTYPE_SINGLE_INSTANCE && !is_productcode( szInstallPackage ))
+        return ERROR_PATCH_TARGET_NOT_FOUND;
 
     return MSI_ApplyPatchW( szPatchPackage, szInstallPackage, szCommandLine );
 }
