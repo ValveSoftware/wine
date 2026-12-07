@@ -2905,6 +2905,8 @@ static void test_ipv4_cmsg(void)
     msg.Control.len = sizeof(control);
     rc = setsockopt(server, IPPROTO_IP, IP_RECVTOS, (const char *)&on, sizeof(on));
     ok(!rc, "failed to set IP_RECVTOS, error %u\n", WSAGetLastError());
+    rc = setsockopt(server, IPPROTO_IP, IP_RECVECN, (const char *)&off, sizeof(off));
+    ok(!rc, "failed to clear IP_RECVECN, error %u\n", WSAGetLastError());
     state = 0;
     count = sizeof(state);
     rc = getsockopt(server, IPPROTO_IP, IP_RECVTOS, (char *)&state, (INT *)&count);
@@ -2927,6 +2929,8 @@ static void test_ipv4_cmsg(void)
 
     rc = setsockopt(server, IPPROTO_IP, IP_RECVECN, (const char *)&on, sizeof(on));
     ok(!rc, "got error %u\n", WSAGetLastError());
+    rc = setsockopt(server, IPPROTO_IP, IP_RECVTOS, (const char *)&off, sizeof(off));
+    ok(!rc, "failed to clear IP_RECVTOS, error %u\n", WSAGetLastError());
     rc = send(client, payload, sizeof(payload), 0);
     ok(rc == sizeof(payload), "send failed, error %u\n", WSAGetLastError());
     memset(control, 0xcc, sizeof(control));
@@ -3034,6 +3038,8 @@ static void test_ipv6_cmsg(void)
     msg.Control.len = sizeof(control);
     rc = setsockopt(server, IPPROTO_IPV6, IPV6_RECVTCLASS, (const char *)&on, sizeof(on));
     ok(!rc, "failed to set IPV6_RECVTCLASS, error %u\n", WSAGetLastError());
+    rc = setsockopt(server, IPPROTO_IPV6, IPV6_RECVECN, (const char *)&off, sizeof(off));
+    ok(!rc, "failed to clear IPV6_RECVECN, error %u\n", WSAGetLastError());
     state = 0;
     count = sizeof(state);
     rc = getsockopt(server, IPPROTO_IPV6, IPV6_RECVTCLASS, (char *)&state, (INT *)&count);
@@ -3055,6 +3061,8 @@ static void test_ipv6_cmsg(void)
 
     rc = setsockopt(server, IPPROTO_IPV6, IPV6_RECVECN, (const char *)&on, sizeof(on));
     ok(!rc, "got error %u\n", WSAGetLastError());
+    rc = setsockopt(server, IPPROTO_IPV6, IPV6_RECVTCLASS, (const char *)&off, sizeof(off));
+    ok(!rc, "failed to clear IPV6_RECVTCLASS, error %u\n", WSAGetLastError());
     rc = send(client, payload, sizeof(payload), 0);
     ok(rc == sizeof(payload), "send failed, error %u\n", WSAGetLastError());
     memset(control, 0xcc, sizeof(control));
