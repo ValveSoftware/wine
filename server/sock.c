@@ -3614,6 +3614,7 @@ static void sock_ioctl( struct fd *fd, ioctl_code_t code, struct async *async )
     case IOCTL_AFD_WINE_SET_IP_RECVTOS:
     {
         unsigned int flag = (code == IOCTL_AFD_WINE_SET_IP_RECVECN ? SERVER_SOCKET_RECV_ECN : SERVER_SOCKET_RECV_TOS);
+        unsigned int options = sock->ctrlrecv_options;
         int value;
 
         if (sock->type != WS_SOCK_DGRAM && sock->type != WS_SOCK_RAW)
@@ -3626,13 +3627,12 @@ static void sock_ioctl( struct fd *fd, ioctl_code_t code, struct async *async )
             set_error( STATUS_BUFFER_TOO_SMALL );
             return;
         }
-        value = *(int *)get_req_data();
+        if (*(int *)get_req_data()) options |= flag;
+        else                       options &= ~flag;
+        /* TOS and ECN use the same host control message, but are independent Windows options. */
+        value = !!(options & (SERVER_SOCKET_RECV_TOS | SERVER_SOCKET_RECV_ECN));
         if (setsockopt( unix_fd, IPPROTO_IP, IP_RECVTOS, &value, sizeof(value) )) set_error( sock_get_ntstatus( errno ));
-        else
-        {
-            if (value) sock->ctrlrecv_options |= flag;
-            else       sock->ctrlrecv_options &= ~flag;
-        }
+        else sock->ctrlrecv_options = options;
         return;
     }
 #endif
@@ -3664,6 +3664,7 @@ static void sock_ioctl( struct fd *fd, ioctl_code_t code, struct async *async )
     case IOCTL_AFD_WINE_SET_IPV6_RECVTCLASS:
     {
         unsigned int flag = (code == IOCTL_AFD_WINE_SET_IPV6_RECVECN ? SERVER_SOCKET_RECV_ECN : SERVER_SOCKET_RECV_TCLASS);
+        unsigned int options = sock->ctrlrecv_options;
         int value;
 
         if (sock->type != WS_SOCK_DGRAM && sock->type != WS_SOCK_RAW)
@@ -3676,13 +3677,12 @@ static void sock_ioctl( struct fd *fd, ioctl_code_t code, struct async *async )
             set_error( STATUS_BUFFER_TOO_SMALL );
             return;
         }
-        value = *(int *)get_req_data();
+        if (*(int *)get_req_data()) options |= flag;
+        else                       options &= ~flag;
+        /* Keep the host traffic-class stream enabled while either Windows option needs it. */
+        value = !!(options & (SERVER_SOCKET_RECV_TCLASS | SERVER_SOCKET_RECV_ECN));
         if (setsockopt( unix_fd, IPPROTO_IPV6, IPV6_RECVTCLASS, &value, sizeof(value) )) set_error( sock_get_ntstatus( errno ));
-        else
-        {
-            if (value) sock->ctrlrecv_options |= flag;
-            else       sock->ctrlrecv_options &= ~flag;
-        }
+        else sock->ctrlrecv_options = options;
         return;
     }
 #endif
