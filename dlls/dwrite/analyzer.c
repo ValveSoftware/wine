@@ -321,7 +321,9 @@ system_fallback_config[] =
 
     { "2E80-2EFF",              L"Microsoft YaHei", L"zh-Hans" },
     { "2E80-2EFF",              L"Noto Sans CJK TC", L"zh-Hant" },
+    { "2E80-2EFF",              L"MS Gothic", L"ja" },
     { "2E80-2EFF",              L"Malgun Gothic", L"ko" },
+    { "2E80-2EFF",              L"Microsoft YaHei, MS Gothic, SimSun" },
 
     /* CJK Symbols and Punctuation - 3000-303F
        Hiragana                    - 3040-309F
@@ -330,16 +332,18 @@ system_fallback_config[] =
 
     { "3000-30FF, 31F0-31FF",   L"Microsoft YaHei", L"zh-Hans" },
     { "3000-30FF, 31F0-31FF",   L"Noto Sans CJK TC", L"zh-Hant" },
+    { "3000-30FF, 31F0-31FF",   L"MS Gothic", L"ja" },
     { "3000-30FF, 31F0-31FF",   L"Malgun Gothic", L"ko" },
-    { "3000-30FF, 31F0-31FF",   L"MS Gothic" },
+    { "3000-30FF, 31F0-31FF",   L"Microsoft YaHei, MS Gothic" },
 
     /* CJK Unified Ext A - 3400-4DBF
        CJK Unified       - 4E00-9FFF */
 
     { "3400-4DBF, 4E00-9FFF",   L"Microsoft YaHei", L"zh-Hans" },
     { "3400-4DBF, 4E00-9FFF",   L"Noto Sans CJK TC", L"zh-Hant" },
+    { "3400-4DBF, 4E00-9FFF",   L"MS Gothic", L"ja" },
     { "3400-4DBF, 4E00-9FFF",   L"Malgun Gothic", L"ko" },
-    { "3400-4DBF, 4E00-9FFF",   L"MS Gothic" },
+    { "3400-4DBF, 4E00-9FFF",   L"Microsoft YaHei, MS Gothic, Simsun" },
 
     { "A000-A4CF",              L"Noto Sans Yi" },
     { "A4D0-A4FF",              L"Noto Sans Lisu" },
@@ -357,8 +361,9 @@ system_fallback_config[] =
 
     { "F900-FAFF",              L"Microsoft YaHei", L"zh-Hans" },
     { "F900-FAFF",              L"Noto Sans CJK TC", L"zh-Hant" },
+    { "F900-FAFF",              L"MS Gothic", L"ja" },
     { "F900-FAFF",              L"Malgun Gothic", L"ko" },
-    { "F900-FAFF",              L"MS Gothic" },
+    { "F900-FAFF",              L"Microsoft YaHei, MS Gothic" },
 
     /* Vertical Forms - FE10-FE1F */
 
