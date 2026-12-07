@@ -215,7 +215,6 @@ extern BOOL localsystem_sid;
 extern BOOL simulate_writecopy;
 extern long long ram_reporting_bias;
 extern BOOL wine_allocs_2g_limit;
-extern char *release_reserved_memory_low_bound;
 extern BOOL alert_simulate_sched_quantum;
 extern BOOL fsync_simulate_sched_quantum;
 extern BOOL fsync_yield_to_waiters;
