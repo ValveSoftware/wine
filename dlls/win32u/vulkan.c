@@ -437,6 +437,23 @@ HANDLE open_shared_resource_from_name( const WCHAR *name )
 }
 
 /* shared d3d12 fences helpers. */
+static int disable_d3d12_timeline(void)
+{
+    static int cached = -1;
+
+    if (cached == -1)
+    {
+        const char *sgi = getenv( "SteamGameId" );
+
+        cached  = sgi && (
+                !strcmp( sgi, "286690" )
+                || !strcmp( sgi, "287390" )
+            );
+        if (cached) FIXME( "Disabled d3d12 timeline support.\n" );
+    }
+    return cached;
+}
+
 static void d3d12_semaphore_lock( struct semaphore *semaphore )
 {
     if (semaphore->info.t) pthread_mutex_lock( &semaphore->info.t->mutex );
@@ -715,6 +732,8 @@ static void *signaller_worker( void *arg )
 
 static void register_sem_poll( struct vulkan_device *device, struct semaphore *semaphore )
 {
+    if (disable_d3d12_timeline()) return;
+
     pthread_mutex_lock( &device->signaller_mutex );
     if (!device->signaller_thread)
     {
@@ -754,6 +773,8 @@ static void update_sem_poll_wait_processed_locked( struct vulkan_device *device 
 static void unregister_sem_poll( struct vulkan_device *device, struct semaphore *semaphore )
 {
     struct list *entry;
+
+    if (disable_d3d12_timeline()) return;
 
     pthread_mutex_lock( &device->signaller_mutex );
     list_remove(&semaphore->poll_entry);
@@ -796,6 +817,13 @@ static void add_sem_wait_op( struct vulkan_device *device, struct semaphore *sem
     struct vulkan_instance *instance = device->physical_device->instance;
     struct pending_d3d12_fence_op *op;
 
+    if (disable_d3d12_timeline())
+    {
+        *phys_semaphore = semaphore->shared_sem;
+        *phys_wait_value = virtual_value;
+        return;
+    }
+
     pthread_mutex_lock( &device->signaller_mutex );
     LIST_FOR_EACH_ENTRY(op, &semaphore->pending_waits, struct pending_d3d12_fence_op, entry)
     {
@@ -837,6 +865,13 @@ static void add_sem_signal_op( struct vulkan_device *device, struct semaphore *s
     struct vulkan_instance *instance = device->physical_device->instance;
     struct pending_d3d12_fence_op *op;
     UINT64 value;
+
+    if (disable_d3d12_timeline())
+    {
+        *phys_semaphore = semaphore->shared_sem;
+        *phys_signal_value = virtual_value;
+        return;
+    }
 
     pthread_mutex_lock( &device->signaller_mutex );
     if ((op = get_free_fence_op( device )))
@@ -3986,6 +4021,9 @@ static VkResult win32u_vkGetSemaphoreCounterValue( VkDevice client_device, VkSem
 
     if (semaphore->info.type)
     {
+        if (disable_d3d12_timeline())
+            return device->p_vkGetSemaphoreCounterValue( device->host.device, semaphore->shared_sem, value );
+
         d3d12_semaphore_lock( semaphore );
         *value = semaphore->info.t->virtual_value;
         d3d12_semaphore_unlock( semaphore );
@@ -4001,6 +4039,9 @@ static VkResult win32u_vkGetSemaphoreCounterValueKHR( VkDevice client_device, Vk
 
     if (semaphore->info.type)
     {
+        if (disable_d3d12_timeline())
+            return device->p_vkGetSemaphoreCounterValue( device->host.device, semaphore->shared_sem, value );
+
         d3d12_semaphore_lock(semaphore);
         *value = semaphore->info.t->virtual_value;
         d3d12_semaphore_unlock(semaphore);
@@ -4018,9 +4059,9 @@ static VkResult win32u_vkSignalSemaphore( VkDevice client_device, const VkSemaph
     if (semaphore->info.type)
     {
         add_sem_signal_op( device, semaphore, signal_info->value, &host_info.semaphore, &host_info.value, TRUE );
-        return VK_SUCCESS;
+        if (!disable_d3d12_timeline()) return VK_SUCCESS;
     }
-    host_info.semaphore = semaphore->obj.host.semaphore;
+    else host_info.semaphore = semaphore->obj.host.semaphore;
     return device->p_vkSignalSemaphore( device->host.device, &host_info );
 }
 
@@ -4033,9 +4074,9 @@ static VkResult win32u_vkSignalSemaphoreKHR( VkDevice client_device, const VkSem
     if (semaphore->info.type)
     {
         add_sem_signal_op( device, semaphore, signal_info->value, &host_info.semaphore, &host_info.value, TRUE );
-        return VK_SUCCESS;
+        if (!disable_d3d12_timeline()) return VK_SUCCESS;
     }
-    host_info.semaphore = semaphore->obj.host.semaphore;
+    else host_info.semaphore = semaphore->obj.host.semaphore;
     return device->p_vkSignalSemaphoreKHR( device->host.device, &host_info );
 }
 
