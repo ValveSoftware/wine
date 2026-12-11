@@ -25,6 +25,16 @@
 #include <assert.h>
 #include <pthread.h>
 
+#if defined(__linux__) && defined(HAVE_AMDGPU_DRM_H)
+# include <fcntl.h>
+# include <stdio.h>
+# include <sys/ioctl.h>
+# include <sys/stat.h>
+# include <sys/sysmacros.h>
+# include <unistd.h>
+# include <amdgpu_drm.h>
+#endif
+
 #include "ntstatus.h"
 #define WIN32_NO_STATUS
 #include "ntgdi_private.h"
@@ -680,6 +690,85 @@ NTSTATUS WINAPI NtGdiDdDDIDestroyDevice( const D3DKMT_DESTROYDEVICE *desc )
     return STATUS_SUCCESS;
 }
 
+#define AMD_DRIVER_PRIVATE_LEGACY_SIZE 0x260
+
+/* AMD runtime retries with a larger buffer on STATUS_BUFFER_TOO_SMALL and
+ * checks the vendor and device IDs before reading the chip family and revision. */
+struct amd_driver_private
+{
+    BYTE reserved1[8];
+    UINT adapter_count;
+    USHORT vendor_id;
+    BYTE reserved2[6];
+    USHORT device_id;
+    BYTE reserved3[0x134e];
+    UINT family;
+    UINT revision;
+    BYTE reserved4[0x2ff4];
+};
+
+C_ASSERT( sizeof(struct amd_driver_private) == 0x4360 );
+C_ASSERT( offsetof(struct amd_driver_private, adapter_count) == 0x08 );
+C_ASSERT( offsetof(struct amd_driver_private, vendor_id) == 0x0c );
+C_ASSERT( offsetof(struct amd_driver_private, device_id) == 0x14 );
+C_ASSERT( offsetof(struct amd_driver_private, family) == 0x1364 );
+C_ASSERT( offsetof(struct amd_driver_private, revision) == 0x1368 );
+
+static NTSTATUS query_amd_driver_private( const D3DKMT_QUERYADAPTERINFO *desc )
+{
+#if defined(__linux__) && defined(HAVE_AMDGPU_DRM_H)
+    VkPhysicalDeviceDrmPropertiesEXT drm = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 properties = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &drm};
+    struct amd_driver_private *data = desc->pPrivateDriverData;
+    struct drm_amdgpu_info_device info = {0};
+    struct drm_amdgpu_info query = {.return_pointer = (UINT_PTR)&info, .return_size = sizeof(info),
+                                   .query = AMDGPU_INFO_DEV_INFO};
+    struct vulkan_physical_device *physical_device;
+    struct d3dkmt_adapter *adapter;
+    struct vulkan_instance *instance;
+    struct stat st;
+    char path[64];
+    int fd, ret;
+
+    TRACE( "adapter %#x, size %#x.\n", desc->hAdapter, desc->PrivateDriverDataSize );
+
+    if (desc->PrivateDriverDataSize != AMD_DRIVER_PRIVATE_LEGACY_SIZE && desc->PrivateDriverDataSize != sizeof(*data))
+        return STATUS_NOT_IMPLEMENTED;
+
+    if (!(adapter = get_d3dkmt_object( desc->hAdapter, D3DKMT_ADAPTER ))) return STATUS_INVALID_PARAMETER;
+    if (!(physical_device = adapter->physical_device)) return STATUS_NOT_IMPLEMENTED;
+    instance = physical_device->instance;
+    if (!physical_device->extensions.has_VK_EXT_physical_device_drm || !instance->p_vkGetPhysicalDeviceProperties2KHR)
+        return STATUS_NOT_IMPLEMENTED;
+
+    instance->p_vkGetPhysicalDeviceProperties2KHR( physical_device->host.physical_device, &properties );
+    if (properties.properties.vendorID != 0x1002 || !drm.hasRender) return STATUS_NOT_IMPLEMENTED;
+
+    if (desc->PrivateDriverDataSize == AMD_DRIVER_PRIVATE_LEGACY_SIZE) return STATUS_BUFFER_TOO_SMALL;
+
+    snprintf( path, sizeof(path), "/dev/dri/renderD%u", (unsigned int)drm.renderMinor );
+    if ((fd = open( path, O_RDONLY | O_CLOEXEC )) == -1) return STATUS_NOT_IMPLEMENTED;
+    ret = -1;
+    if (!fstat( fd, &st ) && S_ISCHR(st.st_mode)
+            && major(st.st_rdev) == drm.renderMajor && minor(st.st_rdev) == drm.renderMinor)
+        ret = ioctl( fd, DRM_IOCTL_AMDGPU_INFO, &query );
+    close( fd );
+    if (ret || info.device_id != properties.properties.deviceID) return STATUS_NOT_IMPLEMENTED;
+
+    memset( data, 0, sizeof(*data) );
+    data->adapter_count = 1;
+    data->vendor_id = properties.properties.vendorID;
+    data->device_id = info.device_id;
+    data->family = info.family;
+    data->revision = info.external_rev;
+
+    TRACE( "AMD adapter %#04x, family %#x, revision %#x.\n", data->device_id, data->family, data->revision );
+    return STATUS_SUCCESS;
+#else
+    return STATUS_NOT_IMPLEMENTED;
+#endif
+}
+
 /******************************************************************************
  *           NtGdiDdDDIQueryAdapterInfo    (win32u.@)
  */
@@ -694,6 +783,8 @@ NTSTATUS WINAPI NtGdiDdDDIQueryAdapterInfo( D3DKMT_QUERYADAPTERINFO *desc )
 
     switch (desc->Type)
     {
+    case KMTQAITYPE_UMDRIVERPRIVATE:
+        return query_amd_driver_private( desc );
     case KMTQAITYPE_CHECKDRIVERUPDATESTATUS:
     {
         BOOL *value = desc->pPrivateDriverData;
