@@ -322,6 +322,8 @@ extern HWND window_from_point( HWND hwnd, POINT pt, INT *hittest, BOOL send_nchi
 extern HWND get_shell_window(void);
 extern HWND get_progman_window(void);
 extern HWND get_taskman_window(void);
+extern BOOL client_surface_get_present_geometry( struct client_surface *surface,
+                                                  struct client_surface_present_geometry *geometry );
 extern BOOL is_client_surface_window( struct client_surface *surface, HWND hwnd );
 extern void add_window_client_surface( HWND hwnd, struct client_surface *surface );
 extern HICON get_window_icon_info( HWND hwnd, UINT type, HICON icon, ICONINFO *ret );

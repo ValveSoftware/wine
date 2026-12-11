@@ -317,6 +317,9 @@ struct x11drv_client_surface
     Window window;
     RECT rect;
     BOOL raw;
+    /* a Vulkan surface: with a present rect, cover the whole visible rect so that the
+     * display server can present the swapchain images without copying them */
+    BOOL fill_visible, full_cover;
 
     HDC hdc_src;
     HDC hdc_dst;
@@ -363,19 +366,44 @@ static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surf
     HWND origin = hwnd, toplevel = NtUserGetAncestor( hwnd, GA_ROOT );
     XWindowChanges changes = surface->changes;
     struct x11drv_win_data *data;
+    struct client_surface_present_geometry geometry = {0};
+    BOOL cover = FALSE;
     int mask = 0;
-    RECT rect;
+    RECT rect, raw_present;
 
-    if (NtUserGetPresentRect( hwnd, &rect, dpi )) OffsetRect( &rect, -rect.left, -rect.top );
-    else if (!NtUserGetClientRect( hwnd, &rect, dpi )) return;
+    if (NtUserGetPresentRect( hwnd, &rect, dpi ))
+    {
+        cover = surface->fill_visible && hwnd == toplevel && !surface->client.offscreen &&
+                dpi != NtUserGetDpiForWindow( hwnd ) && client_surface_get_raw_present_rect( hwnd, &raw_present );
+        OffsetRect( &rect, -rect.left, -rect.top );
+    }
+    else if (!NtUserGetClientRect( hwnd, &rect, dpi ))
+    {
+        if (surface->fill_visible) client_surface_set_present_geometry( &surface->client, &geometry );
+        return;
+    }
     else NtUserMapWindowPoints( origin, toplevel, (POINT *)&rect, 2, dpi );
 
     if ((data = get_win_data( toplevel )))
     {
-        OffsetRect( &rect, data->rects.client.left - data->rects.visible.left,
-                    data->rects.client.top - data->rects.visible.top );
+        cover = cover && data->whole_window && data->client_window == surface->window &&
+                !IsRectEmpty( &data->rects.visible );
+        if (cover)
+        {
+            const RECT *visible = &data->rects.visible;
+
+            /* Use the same raw X11 window bounds for the child and the
+             * destination. Keep the uncut rectangle for texture sampling. */
+            geometry.dst = raw_present;
+            OffsetRect( &geometry.dst, -visible->left, -visible->top );
+            SetRect( &rect, 0, 0, visible->right - visible->left, visible->bottom - visible->top );
+        }
+        else
+            OffsetRect( &rect, data->rects.client.left - data->rects.visible.left,
+                        data->rects.client.top - data->rects.visible.top );
         release_win_data( data );
     }
+    else cover = FALSE;
 
     changes.x = rect.left;
     changes.y = rect.top;
@@ -383,6 +411,15 @@ static void client_surface_update_geometry( HWND hwnd, struct x11drv_client_surf
     changes.height = min( max( 1, rect.bottom - rect.top ), 65535 );
     OffsetRect( &rect, -rect.left, -rect.top );
     surface->rect = rect;
+
+    if (cover)
+    {
+        geometry.extent.cx = changes.width;
+        geometry.extent.cy = changes.height;
+    }
+    if (surface->fill_visible) client_surface_set_present_geometry( &surface->client, &geometry );
+    if (surface->full_cover != cover) mask |= CWX | CWY;
+    surface->full_cover = cover;
 
     if (changes.x != surface->changes.x) mask |= CWX;
     if (changes.y != surface->changes.y) mask |= CWY;
@@ -461,8 +498,10 @@ static void x11drv_client_surface_update( struct client_surface *client )
     struct x11drv_client_surface *surface = impl_from_client_surface( client );
     HWND hwnd = client->hwnd;
 
+    /* Set the Vulkan child bounds relative to the parent that displays it. */
+    if (surface->fill_visible) client_surface_update_offscreen( hwnd, surface );
     client_surface_update_geometry( hwnd, surface );
-    client_surface_update_offscreen( hwnd, surface );
+    if (!surface->fill_visible) client_surface_update_offscreen( hwnd, surface );
 }
 
 static void X11DRV_client_surface_present( struct client_surface *client, HDC hdc )
@@ -475,8 +514,7 @@ static void X11DRV_client_surface_present( struct client_surface *client, HDC hd
     Drawable window;
     HRGN region;
 
-    client_surface_update_geometry( hwnd, surface );
-    client_surface_update_offscreen( hwnd, surface );
+    x11drv_client_surface_update( client );
 
     if (!hdc) return;
 
@@ -610,6 +648,13 @@ Window x11drv_client_surface_create( HWND hwnd, BOOL raw, int format, struct cli
     }
 
     if (!surface->window && !(surface->window = create_client_window( hwnd, surface->rect, &visual, colormap ))) goto failed;
+
+    /* size the window before the swapchain queries its extents */
+    if ((surface->fill_visible = raw && !format && !surface->other_process))
+    {
+        client_surface_update_geometry( hwnd, surface );
+        XSync( gdi_display, False );
+    }
 
     TRACE( "Created %s for client window %lx\n", debugstr_client_surface( &surface->client ), surface->window );
     *client = &surface->client;
