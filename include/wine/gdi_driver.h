@@ -246,6 +246,12 @@ static inline void push_dc_driver( PHYSDEV *dev, PHYSDEV physdev, const struct g
 
 /* support for client surfaces */
 
+struct client_surface_present_geometry
+{
+    SIZE extent;
+    RECT dst;
+};
+
 struct client_surface;
 struct client_surface_funcs
 {
@@ -273,6 +279,11 @@ W32KAPI void client_surface_add_ref( struct client_surface *surface );
 W32KAPI void client_surface_release( struct client_surface *surface );
 W32KAPI void client_surface_present( struct client_surface *surface );
 W32KAPI void client_surface_update( struct client_surface *surface );
+/* Get the top-level window's present rect in raw pixels on the window's monitor. */
+W32KAPI BOOL client_surface_get_raw_present_rect( HWND hwnd, RECT *rect );
+/* Call from the driver's update/present callback, or before publishing the surface. */
+W32KAPI void client_surface_set_present_geometry( struct client_surface *surface,
+                                                  const struct client_surface_present_geometry *geometry );
 W32KAPI void detach_client_surfaces( HWND hwnd );
 
 static inline const char *debugstr_client_surface( struct client_surface *surface )

@@ -24,6 +24,7 @@
 #endif
 
 #include <assert.h>
+#include <stddef.h>
 
 #include "ntstatus.h"
 #define WIN32_NO_STATUS
@@ -318,11 +319,20 @@ static void update_client_surfaces( HWND hwnd )
     pthread_mutex_unlock( &surfaces_lock );
 }
 
+/* Preserve the driver-facing structure and the layout of derived objects. */
+struct client_surface_storage
+{
+    struct client_surface_present_geometry geometry;
+    _Alignas(max_align_t) struct client_surface surface;
+};
+
 void *client_surface_create( UINT size, const struct client_surface_funcs *funcs, HWND hwnd )
 {
+    struct client_surface_storage *storage;
     struct client_surface *surface;
 
-    if (!(surface = calloc( 1, size ))) return NULL;
+    if (!(storage = calloc( 1, offsetof( struct client_surface_storage, surface ) + (size_t)size ))) return NULL;
+    surface = &storage->surface;
     surface->funcs = funcs;
     surface->ref = 1;
     surface->hwnd = hwnd;
@@ -354,7 +364,7 @@ void client_surface_release( struct client_surface *surface )
         pthread_mutex_unlock( &surfaces_lock );
 
         surface->funcs->destroy( surface );
-        free( surface );
+        free( CONTAINING_RECORD( surface, struct client_surface_storage, surface ) );
     }
 }
 
@@ -378,6 +388,26 @@ void client_surface_update( struct client_surface *surface )
     pthread_mutex_lock( &surfaces_lock );
     if (surface->hwnd) surface->funcs->update( surface );
     pthread_mutex_unlock( &surfaces_lock );
+}
+
+void client_surface_set_present_geometry( struct client_surface *surface,
+                                          const struct client_surface_present_geometry *geometry )
+{
+    struct client_surface_storage *storage = CONTAINING_RECORD( surface, struct client_surface_storage, surface );
+    storage->geometry = *geometry;
+}
+
+BOOL client_surface_get_present_geometry( struct client_surface *surface,
+                                          struct client_surface_present_geometry *geometry )
+{
+    struct client_surface_storage *storage = CONTAINING_RECORD( surface, struct client_surface_storage, surface );
+    BOOL attached;
+
+    pthread_mutex_lock( &surfaces_lock );
+    *geometry = storage->geometry;
+    attached = !!surface->hwnd;
+    pthread_mutex_unlock( &surfaces_lock );
+    return attached && geometry->extent.cx > 0 && geometry->extent.cy > 0;
 }
 
 void add_window_client_surface( HWND hwnd, struct client_surface *surface )
@@ -6223,6 +6253,25 @@ static BOOL set_raw_window_pos( HWND hwnd, RECT rect, UINT flags, BOOL internal 
     }
 
     return NtUserSetWindowPos( hwnd, 0, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, flags );
+}
+
+BOOL client_surface_get_raw_present_rect( HWND hwnd, RECT *rect )
+{
+    UINT dpi = get_dpi_for_window( hwnd );
+    struct window_rects rects;
+    WND *win;
+
+    if (!(win = get_win_ptr( hwnd )) || win == WND_OTHER_PROCESS || win == WND_DESKTOP) return FALSE;
+    rects.window = rects.visible = win->rects.window;
+    rects.client = win->present_rect;
+    release_win_ptr( win );
+
+    if (IsRectEmpty( &rects.client )) return FALSE;
+    /* Anchor the transform to the window's monitor, even if the destination
+     * starts outside it and must be clipped by the driver. */
+    rects = map_window_rects_virt_to_raw( rects, dpi );
+    *rect = rects.client;
+    return !IsRectEmpty( rect );
 }
 
 BOOL get_present_rect( HWND hwnd, RECT *rect, UINT dpi )
