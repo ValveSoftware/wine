@@ -265,6 +265,7 @@ static NTSTATUS add_drive( void *args )
             *p = 'a' + drive;
             if (symlink( params->device, path ) != -1) goto done;
             /* failed, retry the search */
+            in_use[drive] = 1;
         }
     }
     free( path );
