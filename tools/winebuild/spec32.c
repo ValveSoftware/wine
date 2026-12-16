@@ -402,7 +402,7 @@ static void output_relay_debug( struct exports *exports )
 void output_exports( DLLSPEC *spec )
 {
     struct exports *exports = &spec->exports;
-    int i, fwd_size = 0;
+    int i, j, fwd_size = 0;
     int needs_imports = 0;
     int needs_relay = has_relays( exports );
     int nr_exports = get_exports_count( exports );
@@ -416,7 +416,8 @@ void output_exports( DLLSPEC *spec )
      * directives to the linker. */
     if (target.cpu == CPU_ARM64EC)
     {
-        output( "\t.section .drectve\n" );
+        bool thunks[MAX_ARGUMENTS] = {0};
+
         for (i = exports->base; i <= exports->limit; i++)
         {
             ORDDEF *odp = exports->ordinals[i];
@@ -425,16 +426,142 @@ void output_exports( DLLSPEC *spec )
             if (!odp) continue;
             if (odp->flags & FLAG_FORWARD)
                 symbol = odp->link_name;
+            else if (odp->flags & FLAG_IMPORT)
+            {
+                name = odp->name ? odp->name : odp->export_name;
+                if (name) symbol = strmake( "__wine_spec_imp_%s", name );
+                else symbol = strmake( "__wine_spec_imp_%u", i );
+
+                for (j = 0; j < odp->u.func.nb_args; j++)
+                {
+                    enum arg_type arg_type = odp->u.func.args[j];
+                    if (arg_type == ARG_INT128 || arg_type == ARG_FLOAT || arg_type == ARG_DOUBLE)
+                        error( "Unsupported argument type in arm64ec import function: %u\n", arg_type );
+                }
+                if (odp->type == TYPE_VARARGS)
+                    error( "Unsupported vararg in arm64ec import function\n" );
+                thunks[max( odp->u.func.nb_args, 4 )] = true;
+
+                output( "\t.weak_anti_dep %s\n", symbol );
+                output( "\t.set %s,%s\n", symbol, arm64_name( symbol ));
+                output_function_header( symbol, 1 );
+                output( "\tb %s\n", arm64_name( get_link_name( odp )));
+
+                output( "\t.section .hybmp$x, \"yi\"\n" );
+                output( "\t.symidx %s\n", arm64_name( symbol ));
+                output( "\t.symidx \"#__wine_spec_entry_%u\"\n", max( odp->u.func.nb_args, 4 ));
+                output( "\t.word 1\n" );
+                output( "\t.section .hybmp$x, \"yi\"\n" );
+                output( "\t.symidx %s\n", get_link_name( odp ));
+                output( "\t.symidx \"#__wine_spec_exit_%u\"\n", max( odp->u.func.nb_args, 4 ));
+                output( "\t.word 4\n" );
+            }
             else if (odp->flags & FLAG_EXT_LINK)
                 symbol = strmake( "%s_%s", asm_name("__wine_spec_ext_link"), odp->link_name );
             else
                 symbol = asm_name( get_link_name( odp ));
 
+            output( "\t.section .drectve\n" );
             output( "\t.ascii \" -export:%s=%s,@%u%s%s\"\n",
                     odp->name ? odp->name : strmake( "_noname%u", i ),
                     symbol, i,
                     odp->name ? "" : ",NONAME",
                     odp->type == TYPE_EXTERN ? ",DATA" : "" );
+        }
+
+        for (i = 4; i < MAX_ARGUMENTS; i++)
+        {
+            int args_stack = i > 8 ? ((i - 8) * 8 + 15) & ~15 : 0;
+
+            if (!thunks[i]) continue;
+
+            output_function_header( strmake( "__wine_spec_entry_%u", i ), 1 );
+            output_seh( ".seh_proc \"#__wine_spec_entry_%u\"", i );
+            output( "\tsub sp, sp, #%u\n", 176 + args_stack );
+            output_seh( ".seh_stackalloc %u", 176 + args_stack );
+            output( "\tstp q6, q7, [sp, #%u]\n", args_stack );
+            output_seh( ".seh_save_any_reg_p q6, %u", args_stack );
+            output( "\tstp q8, q9, [sp, #%u]\n", args_stack + 32 );
+            output_seh( ".seh_save_any_reg_p q8, %u", args_stack + 32 );
+            output( "\tstp q10, q11, [sp, #%u]\n", args_stack + 64 );
+            output_seh( ".seh_save_any_reg_p q10, %u", args_stack + 64 );
+            output( "\tstp q12, q13, [sp, #%u]\n", args_stack + 96 );
+            output_seh( ".seh_save_any_reg_p q12, %u", args_stack + 96 );
+            output( "\tstp q14, q15, [sp, #%u]\n", args_stack + 128 );
+            output_seh( ".seh_save_any_reg_p q14, %u", args_stack + 128 );
+            output( "\tstp x29, x30, [sp, #%u]\n", args_stack + 160 );
+            output_seh( ".seh_save_fplr %u", args_stack + 160 );
+            output( "\tadd x29, sp, #%u\n", args_stack + 160 );
+            output_seh( ".seh_add_fp %u", args_stack + 160 );
+            output_seh( ".seh_endprologue" );
+            if (i >= 5)
+            {
+                output( "\tmov x8, x4\n" );
+                output( "\tldr x4, [x8, #32]\n" );
+            }
+            if (i >= 6) output( "\tldr x5, [x8, #40]\n" );
+            if (i >= 7) output( "\tldr x6, [x8, #48]\n" );
+            if (i >= 8) output( "\tldr x7, [x8, #56]\n" );
+            for (j = 8; j < i; j++)
+            {
+                output( "\tldr x10, [x8, #%u]\n", 8 * j );
+                output( "\tstr x10, [sp, #%u]\n", 8 * (j - 8) );
+            }
+            output( "\tblr x9\n" );
+            output( "\tmov x8, x0\n" );
+            output( "\tadrp x9, __os_arm64x_dispatch_ret\n" );
+            output( "\tldr x0, [x9, :lo12:__os_arm64x_dispatch_ret]\n" );
+            output_seh( ".seh_startepilogue" );
+            output( "\tldp x29, x30, [sp, #%u]\n", args_stack + 160 );
+            output_seh( ".seh_save_fplr %u", args_stack + 160 );
+            output( "\tldp q14, q15, [sp, #%u]\n", args_stack + 128 );
+            output_seh( ".seh_save_any_reg_p q14, %u", args_stack + 128 );
+            output( "\tldp q12, q13, [sp, #%u]\n", args_stack + 96 );
+            output_seh( ".seh_save_any_reg_p q12, %u", args_stack + 96 );
+            output( "\tldp q10, q11, [sp, #%u]\n", args_stack + 64 );
+            output_seh( ".seh_save_any_reg_p q10, %u", args_stack + 64 );
+            output( "\tldp q8, q9, [sp, #%u]\n", args_stack + 32 );
+            output_seh( ".seh_save_any_reg_p q8, %u", args_stack + 32 );
+            output( "\tldp q6, q7, [sp, #%u]\n", args_stack );
+            output_seh( ".seh_save_any_reg_p q6, %u", args_stack );
+            output( "\tadd sp, sp, #%u\n", 176 + args_stack );
+            output_seh( ".seh_stackalloc %u", 176 + args_stack );
+            output_seh( ".seh_endepilogue" );
+            output( "\tbr x0\n" );
+            output_seh( ".seh_endproc" );
+
+            args_stack = i > 4 ? ((i - 4) * 8 + 15) & ~15 : 0;
+            output_function_header( strmake( "__wine_spec_exit_%u", i ), 1 );
+            output_seh( ".seh_proc \"#__wine_spec_exit_%u\"", i );
+            output( "\tsub sp, sp, #%u\n", 48 + args_stack );
+            output_seh( ".seh_stackalloc %u", 48 + args_stack );
+            output( "\tstp x29, x30, [sp, #%u]\n", 32 + args_stack );
+            output_seh( ".seh_save_fplr %u", 32 + args_stack );
+            output( "\tadd x29, sp, #%u\n", 32 + args_stack );
+            output_seh( ".seh_add_fp %u", 32 + args_stack );
+            output_seh( ".seh_endprologue" );
+            for (j = 4; j < i; j++)
+            {
+                if (j < 8)
+                {
+                    output( "\tstr x%u, [sp, #%u]\n", j, 32 + 8 * (j - 4) );
+                    continue;
+                }
+                output( "\tldr x10, [x29, #%u]\n", 16 + 8 * (j - 8) );
+                output( "\tstr x10, [sp, #%u]\n", 32 + 8 * (j - 4) );
+            }
+            output( "\tadrp x8, __os_arm64x_dispatch_call_no_redirect\n" );
+            output( "\tldr x16, [x8, :lo12:__os_arm64x_dispatch_call_no_redirect]\n" );
+            output( "\tblr x16\n" );
+            output( "\tmov x0, x8\n" );
+            output_seh( ".seh_startepilogue" );
+            output( "\tldp x29, x30, [sp, #%u]\n", 32 + args_stack );
+            output_seh( ".seh_save_fplr %u", 32 + args_stack );
+            output( "\tadd sp, sp, #%u\n", 48 + args_stack );
+            output_seh( ".seh_stackalloc %u", 48 + args_stack );
+            output_seh( ".seh_endepilogue" );
+            output( "\tret\n" );
+            output_seh( ".seh_endproc" );
         }
         return;
     }
