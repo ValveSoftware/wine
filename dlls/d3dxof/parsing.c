@@ -580,8 +580,11 @@ static BOOL is_integer(parse_buffer* buf)
 
 static BOOL is_string(parse_buffer* buf)
 {
+  static const char escaped[] = "\\\"\'bfnrtv?";
+  static const char unescaped[] = "\\\"\'\b\f\n\r\t\v\?";
+  const char *esc_char;
   char tmp[512];
-  DWORD pos = 0;
+  DWORD pos = 0, idx = 0;
   char c;
   BOOL ok = FALSE;
 
@@ -596,11 +599,21 @@ static BOOL is_string(parse_buffer* buf)
       ok = TRUE;
       break;
     }
-    if (pos < sizeof(tmp))
-        tmp[pos] = c;
+    if (c == '\\')
+    {
+      pos++;
+      if ((pos+1) >= buf->rem_bytes)
+        break;
+      if ((esc_char = strchr(escaped, *(buf->buffer+pos+1))))
+        c = unescaped[esc_char - escaped];
+      else
+        continue;
+    }
+    if (idx < sizeof(tmp))
+        tmp[idx++] = c;
     pos++;
   }
-  tmp[min(pos, sizeof(tmp) - 1)] = 0;
+  tmp[min(idx, sizeof(tmp) - 1)] = 0;
 
   if (!ok)
   {

@@ -318,13 +318,13 @@ static char object_syntax_string_with_separator[] =
 "xof 0302txt 0064\n"
 "Filename\n"
 "{\n"
-"\"foo;bar\";\n"
+"\"foo;bar0123456\";\n"
 "}\n";
 
 static char object_syntax_string_bin[] = {
 'x','o','f',' ','0','3','0','2','b','i','n',' ','0','0','6','4',
 TOKEN_NAME, /* size */ I4(8), /* name */ 'F','i','l','e','n','a','m','e', TOKEN_OBRACE,
-TOKEN_STRING, /* size */ I4(6), /* string */ 'f','o','o','b','a','r', TOKEN_SEMICOLON,
+TOKEN_STRING, /* size */ I4(8), /* string */ 'f','o','o','b','a','r', '\\', '\\', TOKEN_SEMICOLON,
 TOKEN_CBRACE
 };
 
@@ -768,8 +768,50 @@ static void test_getname(void)
     ok(!ref, "Unexpected refcount %ld.\n", ref);
 }
 
+static void test_syntax_unescape(char *d, const char *s)
+{
+    static const char escaped[] = "\\\"\'bfnrtv?";
+    static const char unescaped[] = "\\\"\'\b\f\n\r\t\v\?";
+    const char *esc_char;
+
+    while (*s && *s != '\"')
+    {
+        if (*s != '\\')
+        {
+            *d++ = *s++;
+            continue;
+        }
+        ++s;
+        if ((esc_char = strchr(escaped, *s)))
+        {
+            *d++ = unescaped[esc_char - escaped];
+            ++s;
+        }
+    }
+    *d = 0;
+}
+
 static void test_syntax(void)
 {
+    static const char *escape_tests[] =
+    {
+        "\\\\",
+        "\\\"",
+        "\\\'",
+        "\\b",
+        "\\f",
+        "\\n",
+        "\\r",
+        "\\t",
+        "\\v",
+        "\\?",
+        "\\2",
+        /* unrecognized characters. */
+        "\\a",
+        "\\`",
+        "\\z",
+    };
+    char buffer[sizeof(object_syntax_string_with_separator)], *p, expected_str[16];
     HRESULT hr;
     LPDIRECTXFILE lpDirectXFile = NULL;
     LPDIRECTXFILEENUMOBJECT lpdxfeo;
@@ -777,6 +819,7 @@ static void test_syntax(void)
     DXFILELOADMEMORY dxflm;
     DWORD size;
     char** string;
+    unsigned int i;
 
     if (!pDirectXFileCreate)
     {
@@ -829,10 +872,35 @@ static void test_syntax(void)
     hr = IDirectXFileData_GetData(lpdxfd, NULL, &size, (void**)&string);
     ok(hr == DXFILE_OK, "Unexpected hr %#lx.\n", hr);
     ok(size == sizeof(char*), "Got wrong data size %ld.\n", size);
-    ok(!strcmp(*string, "foo;bar"), "Got string %s, expected foo;bar\n", *string);
+    ok(!strcmp(*string, "foo;bar0123456"), "Got string %s, expected foo;bar\n", *string);
     if (hr == DXFILE_OK)
         IDirectXFileData_Release(lpdxfd);
     IDirectXFileEnumObject_Release(lpdxfeo);
+
+    dxflm.lpMemory = buffer;
+    //dxflm.lpMemory = object_syntax_string_with_separator;
+    dxflm.dSize = sizeof(object_syntax_string_with_separator) - 1;
+    for (i = 0; i < ARRAY_SIZE(escape_tests); ++i)
+    {
+        winetest_push_context("%s", debugstr_a(escape_tests[i]));
+        memcpy(buffer, object_syntax_string_with_separator, sizeof(object_syntax_string_with_separator));
+        p = strstr(buffer, "0123456");
+        memcpy(p, escape_tests[i], strlen(escape_tests[i]));
+        test_syntax_unescape(expected_str, strstr(buffer, "foo;bar"));
+
+        hr = IDirectXFile_CreateEnumObject(lpDirectXFile, &dxflm, DXFILELOAD_FROMMEMORY, &lpdxfeo);
+        ok(hr == DXFILE_OK, "Unexpected hr %#lx.\n", hr);
+        hr = IDirectXFileEnumObject_GetNextDataObject(lpdxfeo, &lpdxfd);
+        ok(hr == DXFILE_OK, "Unexpected hr %#lx.\n", hr);
+        hr = IDirectXFileData_GetData(lpdxfd, NULL, &size, (void**)&string);
+        ok(hr == DXFILE_OK, "Unexpected hr %#lx.\n", hr);
+        ok(size == sizeof(char*), "Got wrong data size %ld.\n", size);
+        ok(!strcmp(*string, expected_str), "Got string %s, expected %s\n", debugstr_a(*string), debugstr_a(expected_str));
+        if (hr == DXFILE_OK)
+            IDirectXFileData_Release(lpdxfd);
+        IDirectXFileEnumObject_Release(lpdxfeo);
+        winetest_pop_context();
+    }
 
     /* Test string in binary mode */
     dxflm.lpMemory = &object_syntax_string_bin;
@@ -844,7 +912,7 @@ static void test_syntax(void)
     hr = IDirectXFileData_GetData(lpdxfd, NULL, &size, (void**)&string);
     ok(hr == DXFILE_OK, "Unexpected hr %#lx.\n", hr);
     ok(size == sizeof(char*), "Got wrong data size %ld.\n", size);
-    ok(!strcmp(*string, "foobar"), "Got string %s, expected foobar\n", *string);
+    ok(!strcmp(*string, "foobar\\\\"), "Got string %s, expected \"foobar\\\\\"\n", debugstr_a(*string));
     if (hr == DXFILE_OK)
         IDirectXFileData_Release(lpdxfd);
     IDirectXFileEnumObject_Release(lpdxfeo);
