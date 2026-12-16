@@ -24,6 +24,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <msi.h>
+#include <msiquery.h>
 #include <winsvc.h>
 #include <objbase.h>
 
@@ -648,6 +649,43 @@ static WCHAR *remove_quotes( const WCHAR *filename )
     return ret;
 }
 
+static BOOL get_product_code( const WCHAR *msiname, WCHAR *product_code, DWORD *pc_len )
+{
+    const WCHAR *query = L"SELECT `Value` FROM `Property` where `Property` = 'ProductCode'";
+    MSIHANDLE package, hdb, hview, hrec;
+    UINT status;
+    BOOL ret = FALSE;
+
+    if ((status = MsiOpenPackageW( msiname, &package )))
+        return FALSE;
+
+    hdb = 0;
+    if (!(hdb = MsiGetActiveDatabase( package )))
+        goto done;
+
+    if ((status = MsiDatabaseOpenViewW( hdb, query, &hview )))
+        goto done;
+
+    if (!(status = MsiViewExecute( hview, 0 )))
+    {
+        if (!(status = MsiViewFetch( hview, &hrec )))
+        {
+            if(!(status = MsiRecordGetStringW( hrec , 1, product_code, pc_len )))
+            {
+                ret = TRUE;
+            }
+
+            MsiCloseHandle( hrec );
+        }
+    }
+
+    MsiCloseHandle( hview );
+done:
+    MsiCloseHandle( hdb );
+    MsiCloseHandle( package );
+    return ret;
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
 	int i;
@@ -662,6 +700,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	BOOL FunctionUnregServer = FALSE;
 	BOOL FunctionServer = FALSE;
 	BOOL FunctionUnknown = FALSE;
+    BOOL FunctionUpdate = FALSE;
 
 	LPWSTR PackageName = NULL;
 	LPWSTR Properties = NULL;
@@ -986,7 +1025,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				ExitProcess(1);
 			}
 		}
-		else if(msi_option_equal(argvW[i], "p") || msi_option_equal(argvW[i], "update"))
+		else if(msi_option_equal(argvW[i], "p"))
 		{
 			FunctionPatch = TRUE;
 			i++;
@@ -995,6 +1034,16 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			WINE_TRACE("argvW[%d] = %s\n", i, wine_dbgstr_w(argvW[i]));
 			PatchFileName = argvW[i];
 		}
+        else if(msi_option_equal(argvW[i], "update"))
+        {
+            FunctionUpdate = TRUE;
+            i++;
+
+            if(i >= argc) ShowUsage(1);
+
+            TRACE("argvW[%d] = %s\n", i, debugstr_w(argvW[i]));
+            PatchFileName = argvW[i];
+        }
 		else if(msi_option_prefix(argvW[i], "q"))
 		{
 			if(lstrlenW(argvW[i]) == 2 || msi_strequal(argvW[i]+2, "n") ||
@@ -1112,6 +1161,16 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				free(path);
 			}
 		}
+
+        if (!ReturnCode && FunctionUpdate)
+        {
+            WCHAR product_code[39];
+            DWORD pc_len = ARRAY_SIZE(product_code);
+
+            if (IsProductCode( package_unquoted )) wcscpy( product_code, package_unquoted );
+            else if (!get_product_code( package_unquoted, product_code, &pc_len )) return 1;
+            ReturnCode = MsiApplyPatchW( patch_unquoted, product_code, INSTALLTYPE_SINGLE_INSTANCE, Properties );
+        }
 	}
 	else if(FunctionRepair)
 	{
@@ -1132,7 +1191,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		LPWSTR Transforms = build_transforms( property_list );
 		ReturnCode = MsiAdvertiseProductW(package_unquoted, (LPWSTR) AdvertiseMode, Transforms, Language);
 	}
-	else if(FunctionPatch)
+    /* don't allow combining /p with /update */
+	else if(FunctionPatch != FunctionUpdate)
 	{
 		ReturnCode = MsiApplyPatchW( patch_unquoted, InstallType ? package_unquoted : NULL, InstallType, Properties );
 	}
