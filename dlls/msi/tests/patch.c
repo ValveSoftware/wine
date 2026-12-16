@@ -752,6 +752,9 @@ static void test_simple_patch( void )
     r = MsiApplyPatchA( mspfile, NULL, INSTALLTYPE_DEFAULT, NULL );
     ok( r == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %u\n", r );
 
+    r = MsiApplyPatchA( mspfile, "{913B8D18-FBB6-4CAC-A239-C74C11E3FA74}", INSTALLTYPE_SINGLE_INSTANCE, NULL );
+    ok( r == ERROR_SUCCESS, "expected ERROR_SUCCESS, got %u\n", r );
+
     size = get_pf_file_size( "msitest\\patch.txt" );
     ok( size == 1002, "expected 1002, got %lu\n", size );
     size = get_pf_file_size( "msitest\\file.txt" );

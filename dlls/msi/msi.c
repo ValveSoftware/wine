@@ -413,14 +413,13 @@ UINT WINAPI MsiApplyPatchW(LPCWSTR szPatchPackage, LPCWSTR szInstallPackage,
 
     if (szInstallPackage && eInstallType == INSTALLTYPE_DEFAULT)
         return ERROR_INVALID_PARAMETER;
-    else if (szInstallPackage && (eInstallType == INSTALLTYPE_NETWORK_IMAGE ||
-        eInstallType == INSTALLTYPE_SINGLE_INSTANCE))
+    else if (szInstallPackage && eInstallType == INSTALLTYPE_NETWORK_IMAGE)
     {
         FIXME("Only reading target products from patch\n");
         return ERROR_CALL_NOT_IMPLEMENTED;
     }
 
-    return MSI_ApplyPatchW(szPatchPackage, NULL, szCommandLine);
+    return MSI_ApplyPatchW( szPatchPackage, szInstallPackage, szCommandLine );
 }
 
 UINT WINAPI MsiApplyMultiplePatchesA(LPCSTR szPatchPackages,
