@@ -190,8 +190,12 @@ static xess_result_t (*p_xessVKExecute)(xess_context_handle_t, VkCommandBuffer, 
 
 static UINT64 log_dispatcher;
 static UINT64 client_log_callback;
+static xess_logging_level_t client_log_level;
 
-/* XeSS may log from its own worker threads, which can't call into PE code. */
+/* The shim always takes all XeSS messages, so they end up in the xess debug channel (e.g. the selected
+ * model with PROTON_LOG=+xess) even if the client never sets a callback. The client callback only gets
+ * the messages of the level it asked for. XeSS may log from its own worker threads, which can't call
+ * into PE code. */
 static void host_log_callback( const char *message, xess_logging_level_t level )
 {
     struct xess_log_callback_params *params;
@@ -200,11 +204,14 @@ static void host_log_callback( const char *message, xess_logging_level_t level )
     ULONG ret_len;
     void *ret_ptr;
 
-    if (!callback || !NtCurrentTeb())
+    switch (level)
     {
-        TRACE( "XeSS: %s\n", debugstr_a(message) );
-        return;
+    case XESS_LOGGING_LEVEL_ERROR: ERR( "XeSS: %s\n", debugstr_a(message) ); break;
+    case XESS_LOGGING_LEVEL_WARNING: WARN( "XeSS: %s\n", debugstr_a(message) ); break;
+    default: TRACE( "XeSS: %s\n", debugstr_a(message) ); break;
     }
+
+    if (!callback || level < __atomic_load_n( &client_log_level, __ATOMIC_ACQUIRE ) || !NtCurrentTeb()) return;
 
     if (!(params = malloc( offsetof(struct xess_log_callback_params, message[len + 1]) ))) return;
     params->dispatch.callback = log_dispatcher;
@@ -430,9 +437,9 @@ static NTSTATUS xess_set_logging_callback( void *args )
 {
     struct xess_set_logging_callback_params *params = args;
     if (!override_library) { params->result = XESS_RESULT_ERROR_CANT_LOAD_LIBRARY; return STATUS_SUCCESS; }
+    __atomic_store_n( &client_log_level, params->loggingLevel, __ATOMIC_RELEASE );
     __atomic_store_n( &client_log_callback, (UINT64)(UINT_PTR)params->loggingFunction, __ATOMIC_RELEASE );
-    params->result = p_xessSetLoggingCallback( params->hContext, params->loggingLevel,
-                                               params->loggingFunction ? host_log_callback : NULL );
+    params->result = p_xessSetLoggingCallback( params->hContext, XESS_LOGGING_LEVEL_DEBUG, host_log_callback );
     return STATUS_SUCCESS;
 }
 
@@ -513,6 +520,8 @@ static NTSTATUS xess_vk_create_context( void *args )
     struct xess_vk_create_context_params *params = args;
     if (!override_library) { params->result = XESS_RESULT_ERROR_CANT_LOAD_LIBRARY; return STATUS_SUCCESS; }
     params->result = p_xessVKCreateContext( get_host_instance(params->instance), get_host_physical_device(params->physicalDevice), get_host_device(params->device), params->phContext );
+    if (params->result == XESS_RESULT_SUCCESS)
+        p_xessSetLoggingCallback( *params->phContext, XESS_LOGGING_LEVEL_DEBUG, host_log_callback );
     return STATUS_SUCCESS;
 }
 
