@@ -206,6 +206,7 @@ static const struct IHolographicSpaceStatics3Vtbl holographic_space_statics3_vtb
 struct holographic_space
 {
     IHolographicSpace IHolographicSpace_iface;
+    IHolographicSpace2 IHolographicSpace2_iface;
     LONG ref;
 };
 
@@ -226,6 +227,12 @@ static HRESULT WINAPI holographic_space_QueryInterface( IHolographicSpace *iface
         IsEqualGUID( iid, &IID_IHolographicSpace ))
     {
         *out = &impl->IHolographicSpace_iface;
+        IInspectable_AddRef( *out );
+        return S_OK;
+    }
+    if (IsEqualGUID( iid, &IID_IHolographicSpace2 ))
+    {
+        *out = &impl->IHolographicSpace2_iface;
         IInspectable_AddRef( *out );
         return S_OK;
     }
@@ -346,6 +353,67 @@ static const struct IHolographicSpaceVtbl holographic_space_vtbl =
     holographic_space_CreateNextFrame,
 };
 
+DEFINE_IINSPECTABLE( holographic_space2, IHolographicSpace2, struct holographic_space, IHolographicSpace_iface )
+
+static HRESULT WINAPI holographic_space2_get_UserPresence( IHolographicSpace2 *iface, HolographicSpaceUserPresence *value )
+{
+    TRACE( "iface %p, value %p\n", iface, value );
+
+    *value = HolographicSpaceUserPresence_Absent;
+    return S_OK;
+}
+
+static HRESULT WINAPI holographic_space2_add_IsAvailableChanged( IHolographicSpace2 *iface, ITypedEventHandler_HolographicSpace_IInspectable *handler,
+                                                                 EventRegistrationToken *token )
+{
+    FIXME( "iface %p, handler %p, token %p stub.\n", iface, handler, token );
+    *token = dummy_cookie;
+    return S_OK;
+}
+
+static HRESULT WINAPI holographic_space2_remove_IsAvailableChanged( IHolographicSpace2 *iface, EventRegistrationToken token )
+{
+    FIXME( "iface %p, token %#I64x stub.\n", iface, token.value );
+    return S_OK;
+}
+
+static HRESULT WINAPI holographic_space2_WaitForNextFrameReady( IHolographicSpace2 *iface )
+{
+    FIXME( "iface %p stub.\n", iface );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI holographic_space2_WaitForNextFrameReadyWithHeadStart( IHolographicSpace2 *iface, TimeSpan requested_head_start_duration )
+{
+    FIXME( "iface %p, requested_head_start_duration %I64u stub.\n", iface, requested_head_start_duration.Duration );
+    return E_NOTIMPL;
+}
+
+static HRESULT WINAPI holographic_space2_CreateFramePresentationMonitor( IHolographicSpace2 *iface, UINT32 max_queued_reports, IHolographicFramePresentationMonitor **result )
+{
+    FIXME( "iface %p, max_queued_reports %u, result %p stub.\n", iface, max_queued_reports, result );
+    return E_NOTIMPL;
+}
+
+static const struct IHolographicSpace2Vtbl holographic_space2_vtbl =
+{
+    /* IUnknown methods */
+    holographic_space2_QueryInterface,
+    holographic_space2_AddRef,
+    holographic_space2_Release,
+    /* IInspectable methods */
+    holographic_space2_GetIids,
+    holographic_space2_GetRuntimeClassName,
+    holographic_space2_GetTrustLevel,
+    /* IHolographicSpace2 methods */
+    holographic_space2_get_UserPresence,
+    holographic_space2_add_IsAvailableChanged,
+    holographic_space2_remove_IsAvailableChanged,
+    holographic_space2_WaitForNextFrameReady,
+    holographic_space2_WaitForNextFrameReadyWithHeadStart,
+    holographic_space2_CreateFramePresentationMonitor,
+};
+
 DEFINE_IINSPECTABLE( holographic_space_interop, IHolographicSpaceInterop, struct holographic_space_statics, IActivationFactory_iface )
 
 static HRESULT WINAPI holographic_space_interop_CreateForWindow( IHolographicSpaceInterop *iface,
@@ -368,6 +436,7 @@ static HRESULT WINAPI holographic_space_interop_CreateForWindow( IHolographicSpa
     if (!(impl = calloc( 1, sizeof( *impl ) ))) return E_OUTOFMEMORY;
 
     impl->IHolographicSpace_iface.lpVtbl = &holographic_space_vtbl;
+    impl->IHolographicSpace2_iface.lpVtbl = &holographic_space2_vtbl;
     impl->ref = 1;
 
     hr = IHolographicSpace_QueryInterface( &impl->IHolographicSpace_iface, iid, holographic_space );

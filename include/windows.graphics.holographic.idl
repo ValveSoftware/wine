@@ -39,6 +39,7 @@ namespace Windows.Perception {
 namespace Windows.Graphics.Holographic {
     typedef enum HolographicFramePresentResult HolographicFramePresentResult;
     typedef enum HolographicFramePresentWaitBehavior HolographicFramePresentWaitBehavior;
+    typedef enum HolographicSpaceUserPresence HolographicSpaceUserPresence;
 
     typedef struct HolographicAdapterId HolographicAdapterId;
     typedef struct HolographicStereoTransform HolographicStereoTransform;
@@ -53,6 +54,8 @@ namespace Windows.Graphics.Holographic {
     interface IHolographicSpaceStatics3;
     interface IHolographicSpaceCameraAddedEventArgs;
     interface IHolographicSpaceCameraRemovedEventArgs;
+    interface IHolographicFramePresentationMonitor;
+    interface IHolographicFramePresentationReport;
 
     runtimeclass HolographicCamera;
     runtimeclass HolographicCameraPose;
@@ -62,6 +65,8 @@ namespace Windows.Graphics.Holographic {
     runtimeclass HolographicSpace;
     runtimeclass HolographicSpaceCameraAddedEventArgs;
     runtimeclass HolographicSpaceCameraRemovedEventArgs;
+    runtimeclass HolographicFramePresentationMonitor;
+    runtimeclass HolographicFramePresentationReport;
 
     declare {
         interface Windows.Foundation.Collections.IVectorView<Windows.Graphics.Holographic.HolographicCamera *>;
@@ -70,6 +75,7 @@ namespace Windows.Graphics.Holographic {
         interface Windows.Foundation.TypedEventHandler<Windows.Graphics.Holographic.HolographicSpace *, IInspectable *>;
         interface Windows.Foundation.TypedEventHandler<Windows.Graphics.Holographic.HolographicSpace *, Windows.Graphics.Holographic.HolographicSpaceCameraAddedEventArgs *>;
         interface Windows.Foundation.TypedEventHandler<Windows.Graphics.Holographic.HolographicSpace *, Windows.Graphics.Holographic.HolographicSpaceCameraRemovedEventArgs *>;
+        interface Windows.Foundation.Collections.IVectorView<Windows.Graphics.Holographic.HolographicFramePresentationReport *>;
     }
 
     [
@@ -88,6 +94,14 @@ namespace Windows.Graphics.Holographic {
     {
         WaitForFrameToFinish      = 0,
         DoNotWaitForFrameToFinish = 1,
+    };
+
+    [contract(Windows.Foundation.UniversalApiContract, 6.0)]
+    enum HolographicSpaceUserPresence
+    {
+        Absent         = 0,
+        PresentPassive = 1,
+        PresentActive  = 2
     };
 
     [
@@ -206,6 +220,19 @@ namespace Windows.Graphics.Holographic {
         HRESULT CreateNextFrame([out, retval] Windows.Graphics.Holographic.HolographicFrame **value);
     }
 
+    [contract(Windows.Foundation.UniversalApiContract, 6.0)]
+    [exclusiveto(Windows.Graphics.Holographic.HolographicSpace)]
+    [uuid(4f81a9a8-b7ff-4883-9827-7d677287ea70)]
+    interface IHolographicSpace2 : IInspectable
+    {
+        [propget] HRESULT UserPresence([out, retval] Windows.Graphics.Holographic.HolographicSpaceUserPresence *value);
+        [eventadd] HRESULT UserPresenceChanged([in] Windows.Foundation.TypedEventHandler<Windows.Graphics.Holographic.HolographicSpace *, IInspectable *> *handler, [out, retval] EventRegistrationToken *token);
+        [eventremove] HRESULT UserPresenceChanged([in] EventRegistrationToken token);
+        HRESULT WaitForNextFrameReady();
+        HRESULT WaitForNextFrameReadyWithHeadStart([in] Windows.Foundation.TimeSpan requested_head_start_duration);
+        HRESULT CreateFramePresentationMonitor([in] UINT32 max_queued_reports, [out, retval] Windows.Graphics.Holographic.HolographicFramePresentationMonitor **result);
+    }
+
     [
         contract(Windows.Foundation.UniversalApiContract, 4.0),
         exclusiveto(Windows.Graphics.Holographic.HolographicSpace),
@@ -248,6 +275,28 @@ namespace Windows.Graphics.Holographic {
     interface IHolographicSpaceCameraRemovedEventArgs : IInspectable
     {
         [propget] HRESULT Camera([out, retval] Windows.Graphics.Holographic.HolographicCamera **value);
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 6.0)]
+    [exclusiveto(Windows.Graphics.Holographic.HolographicFramePresentationMonitor)]
+    [uuid(ca87256c-6fae-428e-bb83-25dfee51136b)]
+    interface IHolographicFramePresentationMonitor : IInspectable
+        requires
+            Windows.Foundation.IClosable
+    {
+        HRESULT ReadReports([out, retval] Windows.Foundation.Collections.IVectorView<Windows.Graphics.Holographic.HolographicFramePresentationReport *> **result);
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 6.0)]
+    [exclusiveto(Windows.Graphics.Holographic.HolographicFramePresentationReport)]
+    [uuid(80baf614-f2f4-4c8a-8De3-065c78f6d5de)]
+    interface IHolographicFramePresentationReport : IInspectable
+    {
+        [propget] HRESULT CompositorGpuDuration([out] [retval] Windows.Foundation.TimeSpan* value);
+        [propget] HRESULT AppGpuDuration([out] [retval] Windows.Foundation.TimeSpan* value);
+        [propget] HRESULT AppGpuOverrun([out] [retval] Windows.Foundation.TimeSpan* value);
+        [propget] HRESULT MissedPresentationOpportunityCount([out] [retval] UINT32* value);
+        [propget] HRESULT PresentationCount([out] [retval] UINT32* value);
     }
 
     [
@@ -311,6 +360,7 @@ namespace Windows.Graphics.Holographic {
     runtimeclass HolographicSpace
     {
         [default] interface Windows.Graphics.Holographic.IHolographicSpace;
+        [contract(Windows.Foundation.UniversalApiContract, 6.0)] interface Windows.Graphics.Holographic.IHolographicSpace2;
     }
 
     [
@@ -331,5 +381,20 @@ namespace Windows.Graphics.Holographic {
     runtimeclass HolographicSpaceCameraRemovedEventArgs
     {
         [default] interface Windows.Graphics.Holographic.IHolographicSpaceCameraRemovedEventArgs;
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 6.0)]
+    [marshaling_behavior(agile)]
+    runtimeclass HolographicFramePresentationMonitor
+    {
+        [default] interface Windows.Graphics.Holographic.IHolographicFramePresentationMonitor;
+        interface Windows.Foundation.IClosable;
+    }
+
+    [contract(Windows.Foundation.UniversalApiContract, 6.0)]
+    [marshaling_behavior(agile)]
+    runtimeclass HolographicFramePresentationReport
+    {
+        [default] interface Windows.Graphics.Holographic.IHolographicFramePresentationReport;
     }
 }

@@ -158,8 +158,10 @@ static void test_HolographicSpaceStatics(void)
     IHolographicSpaceStatics2 *holographicspace_statics2;
     IHolographicSpaceStatics3 *holographicspace_statics3;
     IHolographicSpaceInterop *holographic_space_interop;
+    HolographicSpaceUserPresence presence;
     IHolographicSpace *holographic_space;
     HolographicAdapterId adapter_id;
+    IHolographicSpace2 *holospace2;
     IActivationFactory *factory;
     BOOLEAN value;
     HWND window;
@@ -267,6 +269,15 @@ static void test_HolographicSpaceStatics(void)
 
     hr = IHolographicSpace_SetDirect3D11Device( holographic_space, NULL );
     ok( hr == E_INVALIDARG, "got hr %#lx.\n", hr );
+
+    hr = IHolographicSpace_QueryInterface( holographic_space, &IID_IHolographicSpace2, (void **)&holospace2 );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+
+    presence = 0xdeadbeef;
+    hr = IHolographicSpace2_get_UserPresence( holospace2, &presence );
+    ok( hr == S_OK, "got hr %#lx.\n", hr );
+    ok( !presence, "got %d.\n", presence );
+    IHolographicSpace2_Release( holospace2 );
 
     ref = IHolographicSpace_Release( holographic_space );
     ok( ref == 0, "got ref %ld.\n", ref );
