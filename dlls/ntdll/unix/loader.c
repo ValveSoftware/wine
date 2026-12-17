@@ -2320,7 +2320,7 @@ static void hacks_init(void)
     {
     case 25700: /* Madballs in Babo: Invasion */
     case 50130: /* Mafia II */
-    case 50280: /* Maffia II Demo*/
+    case 50280: /* Mafia II Demo*/
     case 202990: /* CoD Black Ops II Multiplayer */
     case 212910: /* CoD Black Ops II Zombies */
     case 247910: /* Sniper Elite: Nazi Zombie Army 2 */
