@@ -21,6 +21,7 @@
 #define COBJMACROS
 #include "initguid.h"
 #include "rtworkq.h"
+#include "winternl.h"
 #include "wine/debug.h"
 #include "wine/list.h"
 
@@ -358,6 +359,7 @@ static HRESULT pool_queue_init(const struct queue_desc *desc, struct queue *queu
 
     SetThreadpoolThreadMinimum(queue->pool, 1);
     SetThreadpoolThreadMaximum(queue->pool, max_thread);
+    TpSetPoolWorkerThreadIdleTimeout(queue->pool, -50000000);
 
     if (desc->queue_type == RTWQ_WINDOW_WORKQUEUE)
         FIXME("RTWQ_WINDOW_WORKQUEUE is not supported.\n");
