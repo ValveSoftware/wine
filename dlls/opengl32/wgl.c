@@ -1763,6 +1763,15 @@ static char *fixup_shader( GLsizei count, const GLchar *const*string, const GLin
             /* prepend_str */
             "#version 330"
         },
+        {
+            "2584800",
+            /* add_ext */
+            NULL,
+            /* search_str */
+            "uniform sampler2D texture;", FALSE,
+            /* prepend_str */
+            "vec4 texture2D(sampler2D s, vec2 v) { return texture(s, v); }\n"
+        },
     };
     static const char *add_ext;
     static const char *search_str;
