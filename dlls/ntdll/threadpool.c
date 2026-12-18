@@ -116,6 +116,7 @@ struct threadpool
     int                     num_busy_workers;
     HANDLE                  compl_port;
     TP_POOL_STACK_INFORMATION stack_info;
+    ULONGLONG timeout;
 };
 
 enum threadpool_objtype
@@ -1604,10 +1605,13 @@ static void CALLBACK ioqueue_thread_proc( void *param )
 
         if (!ioqueue.objcount)
         {
+            LARGE_INTEGER timeout;
             /* All I/O objects have been destroyed; if no new objects are
              * created within some amount of time, then we can shutdown this
              * thread. */
-            LARGE_INTEGER timeout = {.QuadPart = (ULONGLONG)THREADPOOL_WORKER_TIMEOUT * -10000};
+            RtlEnterCriticalSection( &io->pool->cs );
+            timeout.QuadPart = io->pool->timeout;
+            RtlLeaveCriticalSection( &io->pool->cs );
             if (RtlSleepConditionVariableCS( &ioqueue.update_event, &ioqueue.cs,
                     &timeout) == STATUS_TIMEOUT && !ioqueue.objcount)
                 break;
@@ -1702,6 +1706,7 @@ static NTSTATUS tp_threadpool_alloc( struct threadpool **out )
     pool->num_busy_workers        = 0;
     pool->stack_info.StackReserve = nt->OptionalHeader.SizeOfStackReserve;
     pool->stack_info.StackCommit  = nt->OptionalHeader.SizeOfStackCommit;
+    pool->timeout = (ULONGLONG)THREADPOOL_WORKER_TIMEOUT * -10000;
 
     TRACE( "allocated threadpool %p\n", pool );
 
@@ -2395,7 +2400,7 @@ static void CALLBACK threadpool_worker_proc( void *param )
          * decreased without violating the min_workers limit. An exception is when
          * min_workers == 0, then objcount is used to detect if the last thread
          * can be terminated. */
-        timeout.QuadPart = (ULONGLONG)THREADPOOL_WORKER_TIMEOUT * -10000;
+        timeout.QuadPart = pool->timeout;
         if (RtlSleepConditionVariableCS( &pool->update_event, &pool->cs, &timeout ) == STATUS_TIMEOUT &&
             !threadpool_get_next_item( pool ) && (pool->num_workers > max( pool->min_workers, 1 ) ||
             (!pool->min_workers && !pool->objcount)))
@@ -2988,6 +2993,20 @@ BOOL WINAPI TpSetPoolMinThreads( TP_POOL *pool, DWORD minimum )
 
     RtlLeaveCriticalSection( &this->cs );
     return !status;
+}
+
+/***********************************************************************
+ *           TpSetPoolWorkerThreadIdleTimeout    (NTDLL.@)
+ */
+VOID WINAPI TpSetPoolWorkerThreadIdleTimeout( TP_POOL *pool, LONGLONG timeout )
+{
+    struct threadpool *this = impl_from_TP_POOL( pool );
+
+    TRACE( "%p %I64d\n", pool, timeout );
+
+    RtlEnterCriticalSection( &this->cs );
+    this->timeout = min( timeout, -10000000 );
+    RtlLeaveCriticalSection( &this->cs );
 }
 
 /***********************************************************************
