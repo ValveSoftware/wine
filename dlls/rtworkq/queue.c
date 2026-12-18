@@ -357,7 +357,7 @@ static HRESULT pool_queue_init(const struct queue_desc *desc, struct queue *queu
 
     max_thread = (desc->queue_type == RTWQ_STANDARD_WORKQUEUE || desc->queue_type == RTWQ_WINDOW_WORKQUEUE) ? 1 : 4;
 
-    SetThreadpoolThreadMinimum(queue->pool, 1);
+    SetThreadpoolThreadMinimum(queue->pool, 0);
     SetThreadpoolThreadMaximum(queue->pool, max_thread);
     TpSetPoolWorkerThreadIdleTimeout(queue->pool, -50000000);
 
