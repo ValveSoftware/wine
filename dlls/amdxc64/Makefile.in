@@ -1,9 +1,11 @@
 MODULE = amdxc64.dll
 IMPORTS = version vulkan-1 user32 gdi32 dxgi
 IMPORTLIB = amdxc64
+PARENTSRC = ../amd_ags_x64
 
 EXTRADLLFLAGS = -mno-cygwin
 
 SOURCES = \
 	main.c \
 	amdxc_interfaces.idl \
+	vkd3d_device_vkd3d_ext.idl

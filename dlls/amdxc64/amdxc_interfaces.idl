@@ -15,10 +15,37 @@
  * License along with this library; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
+/*
+ * This file uses declarations from the AmdExtD3D headers in AMD's
+ * FidelityFX SDK 2.0.0 snapshot (01446e6a74888bf349652fcf2cbf5f642d30c2bf).
+ * Copyright (c) 2016-2025 Advanced Micro Devices, Inc. All rights reserved.
+ *
+ * Copyright © 2025 Advanced Micro Devices, Inc.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files(the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions :
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
 #pragma makedep register
 
 import "wtypes.idl";
 import "unknwn.idl";
+import "d3d12.idl";
 
 [
     object,
@@ -45,19 +72,170 @@ interface IAmdExtAntiLagApi : IUnknown
     uuid(014937ec-9288-446f-a9ac-d75a8e3a984f),
     local
 ]
-interface IAmdExtStub1 : IUnknown
+interface IAmdExtD3DFactory : IUnknown
 {
-    HRESULT QueryInterface2([in, out] void* unk, [in] REFIID iid, [in, out] void** out);
+    HRESULT CreateInterface([in] IUnknown *outer, [in] REFIID iid, [out] void **out);
 }
+
+typedef struct AmdExtD3DShaderIntrinsicsInfo AmdExtD3DShaderIntrinsicsInfo;
+
+typedef enum
+{
+    AmdExtD3DShaderIntrinsicsSupport_WaveMatrix = 0x1f,
+    AmdExtD3DShaderIntrinsicsSupport_Float8Conversion = 0x20
+} AmdExtD3DShaderIntrinsicsSupport;
 
 [
     object,
     uuid(ba019d53-ccab-4cbd-b56a-7230ed4330ad),
     local
 ]
-interface IAmdExtStub2 : IUnknown
+interface IAmdExtD3DShaderIntrinsics : IUnknown
 {
-    void stub();
-    void stub2([in] unsigned int unk);
-    void stub3();
+    HRESULT GetInfo([out] AmdExtD3DShaderIntrinsicsInfo *info);
+    HRESULT CheckSupport([in] AmdExtD3DShaderIntrinsicsSupport opcode);
+    HRESULT Enable();
+}
+
+/* Device interfaces adapted from the AMD FidelityFX SDK. */
+
+typedef struct AmdExtD3DCreateInfo AmdExtD3DCreateInfo;
+typedef struct AmdExtD3DPipelineElfInfo AmdExtD3DPipelineElfInfo;
+typedef struct AmdExtD3DPipelineCrossCompileInfo AmdExtD3DPipelineCrossCompileInfo;
+
+typedef enum
+{
+    Flags,
+} AmdExtD3DCheckFeatureSupportType;
+
+typedef enum
+{
+    AmdExtD3DPrimitiveTopologyUndefined = 0,
+    AmdExtD3DPrimitiveTopologyRectangleList = 1,
+} AmdExtD3DPrimitiveTopology;
+
+typedef struct
+{
+    USHORT major;
+    USHORT minor;
+} AmdExtD3DGpuRtVersion;
+
+cpp_quote("#define AMD_EXT_WMMA_TYPE_FP32 1")
+cpp_quote("#define AMD_EXT_WMMA_TYPE_FP8 11")
+
+typedef struct
+{
+    SIZE_T   mSize;
+    SIZE_T   nSize;
+    SIZE_T   kSize;
+    ULONG    aType;
+    ULONG    bType;
+    ULONG    cType;
+    ULONG    resultType;
+    BOOL     saturatingAccumulation;
+} AmdExtWaveMatrixProperties;
+
+[
+    object,
+    uuid(8104c0fc-7413-410f-8e83-aa617e908648),
+    local
+]
+interface IAmdExtD3DDevice : IUnknown
+{
+    HRESULT CreateGraphicsPipelineState([in] const AmdExtD3DCreateInfo *pAmdExtCreateInfo,
+                                        [in] const D3D12_GRAPHICS_PIPELINE_STATE_DESC *pDesc,
+                                        [in] REFIID iid, [in, out] void **ppPipelineState);
+}
+
+[
+    object,
+    uuid(4bbcaf68-eaf7-4fa4-b653-cb458c334a4e),
+    local
+]
+interface IAmdExtD3DDevice1 : IAmdExtD3DDevice
+{
+    void PushMarker([in] ID3D12GraphicsCommandList *pGfxCmdList, [in] const char *pMarkerData);
+    void PopMarker([in] ID3D12GraphicsCommandList *pGfxCmdList);
+    void SetMarker([in] ID3D12GraphicsCommandList *pGfxCmdList, [in] const char *pMarkerData);
+}
+
+[
+    object,
+    uuid(a7becf5d-2930-4fda-8eee-c797d8a52b7e),
+    local
+]
+interface IAmdExtD3DDevice2 : IAmdExtD3DDevice1
+{
+    HRESULT CheckExtFeatureSupport([in] AmdExtD3DCheckFeatureSupportType featureType,
+                                   [in, out] void *pFeatureData, [in] SIZE_T featureDataSize);
+    HRESULT CreateComputePipelineState([in] const AmdExtD3DCreateInfo *pAmdExtCreateInfo,
+                                       [in] const D3D12_COMPUTE_PIPELINE_STATE_DESC *pDesc,
+                                       [in] REFIID iid, [in, out] void **ppPipelineState);
+}
+
+[
+    object,
+    uuid(397e3533-111e-4a9d-a171-2bae8ef6cb24),
+    local
+]
+interface IAmdExtD3DDevice3 : IAmdExtD3DDevice2
+{
+    HRESULT CreatePipelineState([in] const AmdExtD3DCreateInfo *pAmdExtCreateInfo,
+                                [in] const D3D12_PIPELINE_STATE_STREAM_DESC *pDesc,
+                                [in] REFIID iid, [in, out] void **ppPipelineState);
+}
+
+[
+    object,
+    uuid(be9a8c6a-868e-490d-8fbf-29dac2650f3b),
+    local
+]
+interface IAmdExtD3DDevice4 : IAmdExtD3DDevice3
+{
+    void SetPrimitiveTopology([in] ID3D12GraphicsCommandList *pGfxCmdList, [in] AmdExtD3DPrimitiveTopology topology);
+}
+
+[
+    object,
+    uuid(bdc14598-b7d2-4a8d-9ca5-67848e2af745),
+    local
+]
+interface IAmdExtD3DDevice5 : IAmdExtD3DDevice4
+{
+    HRESULT CreateComputePipelineFromElf([in] AmdExtD3DPipelineElfInfo *pAmdExtCreateInfo,
+                                         REFIID iid, void **ppPipelineState);
+    void SetKernelArguments([in] ID3D12GraphicsCommandList *pCmdList, [in] ULONG first,
+                            [in] ULONG count, [in] const void *ppValues);
+}
+
+[
+    object,
+    uuid(f764a768-48b4-46a5-9779-928ed6896d2a),
+    local
+]
+interface IAmdExtD3DDevice6 : IAmdExtD3DDevice5
+{
+    void GetGpuRtInterfaceVersion([out] AmdExtD3DGpuRtVersion *pInterfaceVersion);
+    void GetGpuRtBinaryVersion([out] AmdExtD3DGpuRtVersion *pBinaryVersion);
+}
+
+[
+    object,
+    uuid(fee37afc-3c50-4abf-86cc-1622349b29c0),
+    local
+]
+interface IAmdExtD3DDevice7 : IAmdExtD3DDevice6
+{
+    HRESULT CreateComputePipelineCrossCompile([in] const AmdExtD3DPipelineCrossCompileInfo *pAmdExtCreateInfo,
+                                              [in] REFIID iid, [in, out] void **ppPipelineState);
+}
+
+[
+    object,
+    uuid(f714e11a-b54e-4e0f-abc5-df58b18133d1),
+    local
+]
+interface IAmdExtD3DDevice8 : IAmdExtD3DDevice7
+{
+    HRESULT GetWaveMatrixProperties([in, out] SIZE_T *pCount, [in, out] AmdExtWaveMatrixProperties *pProperties);
 }
