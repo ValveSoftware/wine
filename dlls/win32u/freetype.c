@@ -273,12 +273,11 @@ static inline FT_Fixed FT_FixedFromFloat(double f)
 }
 
 /* 
-   This function builds an FT_Fixed from a FIXED. It simply put f.value 
-   in the highest 16 bits and f.fract in the lowest 16 bits of the FT_Fixed.
+   This function builds an FT_Fixed from a FIXED extending the sign into long value.
 */
 static inline FT_Fixed FT_FixedFromFIXED(FIXED f)
 {
-    return (FT_Fixed)((int)f.value << 16 | (unsigned int)f.fract);
+    return (int)(((unsigned int)(unsigned short)f.value << 16) | f.fract);
 }
 
 static BOOL is_hinting_enabled(void)
