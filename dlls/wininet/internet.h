@@ -368,6 +368,7 @@ void *alloc_async_task(object_header_t*,async_task_proc_t,size_t);
 void *alloc_object(object_header_t*,const object_vtbl_t*,size_t);
 object_header_t *get_handle_object( HINTERNET hinternet );
 object_header_t *WININET_AddRef( object_header_t *info );
+void WININET_AddChild( object_header_t *parent, object_header_t *child );
 BOOL WININET_Release( object_header_t *info );
 
 DWORD INET_QueryOption(object_header_t*,DWORD,void*,DWORD*,BOOL);

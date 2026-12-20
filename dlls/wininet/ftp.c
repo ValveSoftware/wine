@@ -1348,9 +1348,8 @@ static HINTERNET FTP_FtpOpenFileW(ftp_session_t *lpwfs,
         lpwh->cache_file_handle = INVALID_HANDLE_VALUE;
         lpwh->session_deleted = FALSE;
 
-        WININET_AddRef( &lpwfs->hdr );
         lpwh->lpFtpSession = lpwfs;
-        list_add_head( &lpwfs->hdr.children, &lpwh->hdr.entry );
+        WININET_AddChild( &lpwfs->hdr, &lpwh->hdr );
 	
 	/* Indicate that a download is currently in progress */
 	lpwfs->download_in_progress = lpwh;
@@ -2467,9 +2466,8 @@ HINTERNET FTP_Connect(appinfo_t *hIC, LPCWSTR lpszServerName,
     lpwfs->lstnSocket = -1;
     lpwfs->pasvSocket = -1;
 
-    WININET_AddRef( &hIC->hdr );
     lpwfs->lpAppInfo = hIC;
-    list_add_head( &hIC->hdr.children, &lpwfs->hdr.entry );
+    WININET_AddChild( &hIC->hdr, &lpwfs->hdr );
 
     if(hIC->proxy && hIC->accessType == INTERNET_OPEN_TYPE_PROXY) {
         if(wcschr(hIC->proxy, ' '))
@@ -3542,9 +3540,8 @@ static HINTERNET FTP_ReceiveFileList(ftp_session_t *lpwfs, INT nSocket, LPCWSTR 
             lpwfn->size = dwSize;
             lpwfn->lpafp = lpafp;
 
-            WININET_AddRef( &lpwfs->hdr );
             lpwfn->lpFtpSession = lpwfs;
-            list_add_head( &lpwfs->hdr.children, &lpwfn->hdr.entry );
+            WININET_AddChild( &lpwfs->hdr, &lpwfn->hdr );
         }
     }
 

@@ -3471,9 +3471,8 @@ static DWORD HTTP_HttpOpenRequestW(http_session_t *session,
     InitializeCriticalSectionEx( &request->read_section, 0, RTL_CRITICAL_SECTION_FLAG_FORCE_DEBUG_INFO );
     request->read_section.DebugInfo->Spare[0] = (DWORD_PTR)(__FILE__ ": http_request_t.read_section");
 
-    WININET_AddRef( &session->hdr );
     request->session = session;
-    list_add_head( &session->hdr.children, &request->hdr.entry );
+    WININET_AddChild( &session->hdr, &request->hdr );
 
     port = session->hostPort;
     if (port == INTERNET_INVALID_PORT_NUMBER)
@@ -5918,9 +5917,8 @@ DWORD HTTP_Connect(appinfo_t *hIC, LPCWSTR lpszServerName,
     session->hdr.dwInternalFlags |= dwInternalFlags;
     session->hdr.decoding = hIC->hdr.decoding;
 
-    WININET_AddRef( &hIC->hdr );
     session->appInfo = hIC;
-    list_add_head( &hIC->hdr.children, &session->hdr.entry );
+    WININET_AddChild( &hIC->hdr, &session->hdr );
 
     session->hostName = wcsdup(lpszServerName);
     if (lpszUserName && lpszUserName[0])

@@ -129,6 +129,9 @@ void *alloc_object(object_header_t *parent, const object_vtbl_t *vtbl, size_t si
         return NULL;
 
     list_init(&ret->children);
+    list_init(&ret->entry);
+    ret->vtbl = vtbl;
+    ret->refs = 1;
 
     EnterCriticalSection( &WININET_cs );
 
@@ -160,6 +163,7 @@ void *alloc_object(object_header_t *parent, const object_vtbl_t *vtbl, size_t si
             ERR("handle isn't free but should be\n");
         handle_table[handle] = ret;
         ret->valid_handle = TRUE;
+        ret->hInternet = (HINTERNET)handle;
 
         while(next_handle < handle_table_size && handle_table[next_handle])
             next_handle++;
@@ -171,10 +175,6 @@ void *alloc_object(object_header_t *parent, const object_vtbl_t *vtbl, size_t si
         free(ret);
         return NULL;
     }
-
-    ret->vtbl = vtbl;
-    ret->refs = 1;
-    ret->hInternet = (HINTERNET)handle;
 
     if(parent) {
         ret->lpfnStatusCB = parent->lpfnStatusCB;
@@ -202,6 +202,28 @@ object_header_t *WININET_AddRef( object_header_t *info )
     return info;
 }
 
+void WININET_AddChild( object_header_t *parent, object_header_t *child )
+{
+    WININET_AddRef( parent );
+    EnterCriticalSection( &WININET_cs );
+    list_add_head( &parent->children, &child->entry );
+    LeaveCriticalSection( &WININET_cs );
+}
+
+static LONG try_addref( object_header_t *info )
+{
+    LONG refs;
+
+    for (;;)
+    {
+        refs = InterlockedCompareExchange( &info->refs, 0, 0 );
+        if ( refs <= 0 )
+            return 0;
+        if ( InterlockedCompareExchange( &info->refs, refs + 1, refs ) == refs )
+            return refs + 1;
+    }
+}
+
 object_header_t *get_handle_object( HINTERNET hinternet )
 {
     object_header_t *info = NULL;
@@ -221,18 +243,34 @@ object_header_t *get_handle_object( HINTERNET hinternet )
 
 static void invalidate_handle(object_header_t *info)
 {
-    object_header_t *child, *next;
+    struct list *ptr;
 
+    EnterCriticalSection( &WININET_cs );
     if(!info->valid_handle)
+    {
+        LeaveCriticalSection( &WININET_cs );
         return;
+    }
     info->valid_handle = FALSE;
 
     /* Free all children as native does */
-    LIST_FOR_EACH_ENTRY_SAFE( child, next, &info->children, object_header_t, entry )
+    while ((ptr = list_head( &info->children )))
     {
-        TRACE("invalidating child handle %p for parent %p\n", child->hInternet, info);
-        invalidate_handle( child );
+        object_header_t *child = LIST_ENTRY( ptr, object_header_t, entry );
+
+        list_remove( &child->entry );
+        list_init( &child->entry );
+
+        if (child->valid_handle && try_addref( child ))
+        {
+            TRACE("invalidating child handle %p for parent %p\n", child->hInternet, info);
+            LeaveCriticalSection( &WININET_cs );
+            invalidate_handle( child );
+            WININET_Release( child );
+            EnterCriticalSection( &WININET_cs );
+        }
     }
+    LeaveCriticalSection( &WININET_cs );
 
     WININET_Release(info);
 }
@@ -259,7 +297,12 @@ BOOL WININET_Release( object_header_t *info )
         }
         TRACE( "destroying object %p\n", info);
         if ( info->htype != WH_HINIT )
+        {
+            EnterCriticalSection( &WININET_cs );
             list_remove( &info->entry );
+            list_init( &info->entry );
+            LeaveCriticalSection( &WININET_cs );
+        }
         info->vtbl->Destroy( info );
 
         if(info->hInternet) {
