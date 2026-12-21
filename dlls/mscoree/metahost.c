@@ -1933,6 +1933,12 @@ static MonoAssembly* CDECL wine_mono_assembly_preload_hook_v2_fn(MonoAssemblyNam
                 "namespace EdgeBrowserControl { class MyWebBrowser {} }",
                 L"SharpKmyCore"
             },
+            {
+                "StoryData",
+                "StoryData.dll",
+                "4564980", /* SlimeStorm */
+                "namespace StoryData { class StoryDataPackage {} }"
+            },
         };
 
         for (i = 0; i < ARRAY_SIZE(assembly_hacks); ++i)
