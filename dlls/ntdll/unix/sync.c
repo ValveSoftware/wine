@@ -3580,8 +3580,15 @@ NTSTATUS WINAPI NtAlertThreadByThreadId( HANDLE tid )
 #ifdef USE_FUTEX
     {
         LONG *futex = &entry->futex;
-        if (!InterlockedExchange( futex, 1 ))
+        if (!(InterlockedExchange( futex, 1 ) & 0x7fffffff))
+        {
             futex_wake_one( futex );
+            if (alert_simulate_sched_quantum) do
+            {
+                if (InterlockedCompareExchange( futex, 0x80000001, 1 ) == 1) break;
+                if (InterlockedCompareExchange( futex, 0x80000000, 0 ) == 0) break;
+            } while (!(ReadAcquire( futex ) & 0x80000000));
+        }
         return STATUS_SUCCESS;
     }
 #elif defined(HAVE_KQUEUE)
@@ -3634,6 +3641,7 @@ static LONGLONG update_timeout( ULONGLONG end )
 NTSTATUS WINAPI NtWaitForAlertByThreadId( const void *address, const LARGE_INTEGER *timeout )
 {
     union tid_alert_entry *entry = get_tid_alert_entry( NtCurrentTeb()->ClientId.UniqueThread );
+    LONG value;
     BOOL waited = FALSE;
 
     TRACE( "%p %s\n", address, debugstr_timeout( timeout ) );
@@ -3654,7 +3662,7 @@ NTSTATUS WINAPI NtWaitForAlertByThreadId( const void *address, const LARGE_INTEG
                 end = get_absolute_timeout( timeout );
         }
 
-        while (!InterlockedExchange( futex, 0 ))
+        while (!((value = InterlockedExchange( futex, 0 )) & 0x7fffffff))
         {
             if (timeout)
             {
@@ -3663,10 +3671,10 @@ NTSTATUS WINAPI NtWaitForAlertByThreadId( const void *address, const LARGE_INTEG
 
                 timespec.tv_sec = timeleft / (ULONGLONG)TICKSPERSEC;
                 timespec.tv_nsec = (timeleft % TICKSPERSEC) * 100;
-                ret = futex_wait( futex, 0, &timespec );
+                ret = futex_wait( futex, value, &timespec );
             }
             else
-                ret = futex_wait( futex, 0, NULL );
+                ret = futex_wait( futex, value, NULL );
 
             if (!timeout || timeout->QuadPart)
                 waited = TRUE;
@@ -3675,7 +3683,14 @@ NTSTATUS WINAPI NtWaitForAlertByThreadId( const void *address, const LARGE_INTEG
         }
 
         if (alert_simulate_sched_quantum && waited)
-            usleep(0);
+        {
+            if (!(value & 0x80000000))
+            {
+                while (!ReadAcquire( futex ))
+                    NtYieldExecution();
+            }
+            usleep( 0 );
+        }
 
         return STATUS_ALERTED;
     }
