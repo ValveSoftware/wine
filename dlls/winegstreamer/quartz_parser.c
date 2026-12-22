@@ -2716,7 +2716,8 @@ static BOOL mpeg_splitter_filter_init_gst(struct parser *filter)
     {
         stream = wg_parser_get_stream(parser, i);
         wg_parser_stream_get_current_format(stream, &fmt);
-        if (fmt.major_type == WG_MAJOR_TYPE_VIDEO_MPEG1)
+        /* HACK: support raw video in case a game creates a splitter for transcoded video, e.g. steam 5089270 */
+        if (fmt.major_type == WG_MAJOR_TYPE_VIDEO_MPEG1 || fmt.major_type == WG_MAJOR_TYPE_VIDEO)
         {
             if (!create_pin(filter, wg_parser_get_stream(parser, i), L"Video"))
                 return FALSE;
