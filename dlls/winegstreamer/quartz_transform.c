@@ -939,9 +939,15 @@ HRESULT mpeg_video_codec_create(IUnknown *outer, IUnknown **out)
         .guidFormat = MEDIASUBTYPE_MPEG1Payload,
     };
     struct transform *object;
+    const char *sgi;
+    BOOL validate;
     HRESULT hr;
 
-    if (FAILED(hr = check_video_transform_support(&input_format, &output_format)))
+    /* HACK: Steam 5089270 creates an mpeg video decoder, but transcoded video
+     * only needs format conversion, which gstreamer will build instead. */
+    validate = !(sgi = getenv("SteamGameId")) || strcmp(sgi, "5089270");
+
+    if (validate && FAILED(hr = check_video_transform_support(&input_format, &output_format)))
     {
         ERR_(winediag)("GStreamer doesn't support MPEG-1 video decoding, please install appropriate plugins.\n");
         return hr;
