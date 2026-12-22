@@ -590,6 +590,9 @@ static unsigned int get_edid( RROutput output, unsigned char **prop,
 
     mode = &screen_resources->modes[i];
 
+    /* EDID detailed timings use 12 bits for each active dimension. */
+    if (mode->width > 0xfff || mode->height > 0xfff) return 0;
+
     mwidth = mode->width / 60;   /* Fake ~150dpi. */
     mheight = mode->height / 60;
 
