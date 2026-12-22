@@ -23,6 +23,7 @@
 
 #include "mferror.h"
 #include "mpegtype.h"
+#include "wmcodecdsp.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(quartz);
 WINE_DECLARE_DEBUG_CHANNEL(winediag);
@@ -820,13 +821,16 @@ HRESULT mpeg_audio_codec_create(IUnknown *outer, IUnknown **out)
 
 static HRESULT mpeg_video_codec_sink_query_accept(struct transform *filter, const AM_MEDIA_TYPE *mt)
 {
-    if (!IsEqualGUID(&mt->majortype, &MEDIATYPE_Video)
-            || !IsEqualGUID(&mt->subtype, &MEDIASUBTYPE_MPEG1Payload)
-            || !IsEqualGUID(&mt->formattype, &FORMAT_MPEGVideo)
-            || mt->cbFormat < sizeof(MPEG1VIDEOINFO))
+    if (!IsEqualGUID(&mt->majortype, &MEDIATYPE_Video))
         return S_FALSE;
 
-    return S_OK;
+    if (IsEqualGUID(&mt->subtype, &MEDIASUBTYPE_MPEG1Payload))
+        return (IsEqualGUID(&mt->formattype, &FORMAT_MPEGVideo) && mt->cbFormat >= sizeof(MPEG1VIDEOINFO))
+                ? S_OK : S_FALSE;
+
+    /* HACK: raw video from transcoded source */
+    return (IsEqualGUID(&mt->formattype, &FORMAT_VideoInfo) && mt->cbFormat >= sizeof(VIDEOINFOHEADER))
+            ? S_OK : S_FALSE;
 }
 
 static HRESULT mpeg_video_codec_source_query_accept(struct transform *filter, const AM_MEDIA_TYPE *mt)
