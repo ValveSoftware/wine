@@ -34,6 +34,7 @@
 #include "dxgi1_4.h"
 
 #include "amdxc_interfaces.h"
+#include "vkd3d_device_vkd3d_ext.h"
 
 WINE_DEFAULT_DEBUG_CHANNEL(amdxc);
 
@@ -157,117 +158,357 @@ static const struct IAmdExtFfxApiVtbl AMDFSR4FFX_vtable = {
     AMDFSR4FFX_UpdateFfxApiProvider
 };
 
-struct AMDExtStub2
+struct amd_shader_intrinsics
 {
-    IAmdExtStub2 IAmdExtStub2_iface;
+    IAmdExtD3DShaderIntrinsics IAmdExtD3DShaderIntrinsics_iface;
     LONG ref;
+    BOOL wave_matrix;
+    BOOL native_fp8;
 };
 
-struct AMDExtStub2* impl_from_IAMDExtStub2(IAmdExtStub2 *iface)
+static struct amd_shader_intrinsics *impl_from_IAmdExtD3DShaderIntrinsics(IAmdExtD3DShaderIntrinsics *iface)
 {
-    return CONTAINING_RECORD(iface, struct AMDExtStub2, IAmdExtStub2_iface);
+    return CONTAINING_RECORD(iface, struct amd_shader_intrinsics, IAmdExtD3DShaderIntrinsics_iface);
 }
 
-ULONG STDMETHODCALLTYPE AMDExtStub2_AddRef(IAmdExtStub2 *iface)
+static HRESULT STDMETHODCALLTYPE shader_intrinsics_QueryInterface(IAmdExtD3DShaderIntrinsics *iface, REFIID iid, void **out)
 {
-    struct AMDExtStub2 *this = impl_from_IAMDExtStub2(iface);
-    return InterlockedIncrement(&this->ref);
-}
-
-ULONG STDMETHODCALLTYPE AMDExtStub2_Release(IAmdExtStub2 *iface)
-{
-    struct AMDExtStub2 *this = impl_from_IAMDExtStub2(iface);
-    ULONG ret = InterlockedDecrement(&this->ref);
-    if (!ret) free(this);
-    return ret;
-}
-
-HRESULT STDMETHODCALLTYPE AMDExtStub2_QueryInterface(IAmdExtStub2 *iface, REFIID iid, void **out)
-{
-    FIXME("%p %s %p stub!\n", iface, debugstr_guid(iid), out);
+    if (!out) return E_POINTER;
+    if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IAmdExtD3DShaderIntrinsics))
+    {
+        *out = iface;
+        IAmdExtD3DShaderIntrinsics_AddRef(iface);
+        return S_OK;
+    }
+    *out = NULL;
     return E_NOINTERFACE;
 }
 
-void STDMETHODCALLTYPE AMDExtStub2_stub1(IAmdExtStub2 *iface)
+static ULONG STDMETHODCALLTYPE shader_intrinsics_AddRef(IAmdExtD3DShaderIntrinsics *iface)
 {
-    FIXME("%p stub!\n", iface);
+    struct amd_shader_intrinsics *intrinsics = impl_from_IAmdExtD3DShaderIntrinsics(iface);
+    return InterlockedIncrement(&intrinsics->ref);
 }
 
-void STDMETHODCALLTYPE AMDExtStub2_stub2(IAmdExtStub2 *iface, unsigned int unk)
+static ULONG STDMETHODCALLTYPE shader_intrinsics_Release(IAmdExtD3DShaderIntrinsics *iface)
 {
-    FIXME("%p %u stub!\n", iface, unk);
+    struct amd_shader_intrinsics *intrinsics = impl_from_IAmdExtD3DShaderIntrinsics(iface);
+    ULONG ref = InterlockedDecrement(&intrinsics->ref);
+
+    if (!ref) free(intrinsics);
+    return ref;
 }
 
-void STDMETHODCALLTYPE AMDExtStub2_stub3(IAmdExtStub2 *iface)
+static HRESULT STDMETHODCALLTYPE shader_intrinsics_GetInfo(IAmdExtD3DShaderIntrinsics *iface,
+        AmdExtD3DShaderIntrinsicsInfo *info)
 {
-    FIXME("%p stub!\n", iface);
+    FIXME("%p %p stub!\n", iface, info);
+    return E_NOTIMPL;
 }
 
-const static struct IAmdExtStub2Vtbl AMDSTUB2_vtable = {
-    AMDExtStub2_QueryInterface,
-    AMDExtStub2_AddRef,
-    AMDExtStub2_Release,
-    AMDExtStub2_stub1,
-    AMDExtStub2_stub2,
-    AMDExtStub2_stub3
+static HRESULT STDMETHODCALLTYPE shader_intrinsics_CheckSupport(IAmdExtD3DShaderIntrinsics *iface,
+        AmdExtD3DShaderIntrinsicsSupport opcode)
+{
+    struct amd_shader_intrinsics *intrinsics = impl_from_IAmdExtD3DShaderIntrinsics(iface);
+
+    switch (opcode)
+    {
+    case AmdExtD3DShaderIntrinsicsSupport_WaveMatrix:
+        return intrinsics->wave_matrix ? S_OK : E_NOTIMPL;
+    case AmdExtD3DShaderIntrinsicsSupport_Float8Conversion:
+        return intrinsics->native_fp8 ? S_OK : E_NOTIMPL;
+    default:
+        FIXME("Unhandled opcode %#x.\n", opcode);
+        return E_NOTIMPL;
+    }
+}
+
+static HRESULT STDMETHODCALLTYPE shader_intrinsics_Enable(IAmdExtD3DShaderIntrinsics *iface)
+{
+    /* vkd3d-proton recognizes the intrinsics during shader translation. */
+    TRACE("%p\n", iface);
+    return S_OK;
+}
+
+static const struct IAmdExtD3DShaderIntrinsicsVtbl shader_intrinsics_vtable =
+{
+    shader_intrinsics_QueryInterface,
+    shader_intrinsics_AddRef,
+    shader_intrinsics_Release,
+    shader_intrinsics_GetInfo,
+    shader_intrinsics_CheckSupport,
+    shader_intrinsics_Enable,
 };
 
-struct AMDExtStub1
+struct amd_ext_device
 {
-    IAmdExtStub1 IAmdExtStub1_iface;
+    IAmdExtD3DDevice8 IAmdExtD3DDevice8_iface;
+    LONG ref;
+    BOOL fp8_supported;
 };
 
-struct AMDExtStub1* impl_from_IAMDExtStub1(IAmdExtStub1 *iface)
+static struct amd_ext_device *impl_from_IAmdExtD3DDevice8(IAmdExtD3DDevice8 *iface)
 {
-    return CONTAINING_RECORD(iface, struct AMDExtStub1, IAmdExtStub1_iface);
+    return CONTAINING_RECORD(iface, struct amd_ext_device, IAmdExtD3DDevice8_iface);
 }
 
-ULONG STDMETHODCALLTYPE AMDExtStub1_AddRef(IAmdExtStub1 *iface)
+static BOOL is_device_iid(REFIID iid)
+{
+    return IsEqualGUID(iid, &IID_IAmdExtD3DDevice)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice1)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice2)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice3)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice4)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice5)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice6)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice7)
+            || IsEqualGUID(iid, &IID_IAmdExtD3DDevice8);
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_QueryInterface(IAmdExtD3DDevice8 *iface, REFIID iid, void **out)
+{
+    TRACE("%p %s %p\n", iface, debugstr_guid(iid), out);
+
+    if (!out) return E_POINTER;
+    if (IsEqualGUID(iid, &IID_IUnknown) || is_device_iid(iid))
+    {
+        *out = iface;
+        IAmdExtD3DDevice8_AddRef(iface);
+        return S_OK;
+    }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+
+static ULONG STDMETHODCALLTYPE amd_ext_device_AddRef(IAmdExtD3DDevice8 *iface)
+{
+    struct amd_ext_device *device = impl_from_IAmdExtD3DDevice8(iface);
+    return InterlockedIncrement(&device->ref);
+}
+
+static ULONG STDMETHODCALLTYPE amd_ext_device_Release(IAmdExtD3DDevice8 *iface)
+{
+    struct amd_ext_device *device = impl_from_IAmdExtD3DDevice8(iface);
+    ULONG ret = InterlockedDecrement(&device->ref);
+    if (!ret) free(device);
+    return ret;
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_CreateGraphicsPipelineState(
+        IAmdExtD3DDevice8 *iface, const AmdExtD3DCreateInfo *create_info,
+        const D3D12_GRAPHICS_PIPELINE_STATE_DESC *desc, REFIID iid, void **pipeline_state)
+{
+    FIXME("%p %p %p %s %p stub!\n", iface, create_info, desc, debugstr_guid(iid), pipeline_state);
+    return E_NOTIMPL;
+}
+
+static void STDMETHODCALLTYPE amd_ext_device_PushMarker(
+        IAmdExtD3DDevice8 *iface, ID3D12GraphicsCommandList *command_list, const char *marker)
+{
+    FIXME("%p %p %s stub!\n", iface, command_list, debugstr_a(marker));
+}
+
+static void STDMETHODCALLTYPE amd_ext_device_PopMarker(IAmdExtD3DDevice8 *iface, ID3D12GraphicsCommandList *command_list)
+{
+    FIXME("%p %p stub!\n", iface, command_list);
+}
+
+static void STDMETHODCALLTYPE amd_ext_device_SetMarker(
+        IAmdExtD3DDevice8 *iface, ID3D12GraphicsCommandList *command_list, const char *marker)
+{
+    FIXME("%p %p %s stub!\n", iface, command_list, debugstr_a(marker));
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_CheckExtFeatureSupport(
+        IAmdExtD3DDevice8 *iface, AmdExtD3DCheckFeatureSupportType type, void *data, SIZE_T size)
+{
+    FIXME("%p %u %p %Iu stub!\n", iface, type, data, size);
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_CreateComputePipelineState(
+        IAmdExtD3DDevice8 *iface, const AmdExtD3DCreateInfo *create_info,
+        const D3D12_COMPUTE_PIPELINE_STATE_DESC *desc, REFIID iid, void **pipeline_state)
+{
+    FIXME("%p %p %p %s %p stub!\n", iface, create_info, desc, debugstr_guid(iid), pipeline_state);
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_CreatePipelineState(
+        IAmdExtD3DDevice8 *iface, const AmdExtD3DCreateInfo *create_info,
+        const D3D12_PIPELINE_STATE_STREAM_DESC *desc, REFIID iid, void **pipeline_state)
+{
+    FIXME("%p %p %p %s %p stub!\n", iface, create_info, desc, debugstr_guid(iid), pipeline_state);
+    return E_NOTIMPL;
+}
+
+static void STDMETHODCALLTYPE amd_ext_device_SetPrimitiveTopology(
+        IAmdExtD3DDevice8 *iface, ID3D12GraphicsCommandList *command_list,
+        AmdExtD3DPrimitiveTopology topology)
+{
+    FIXME("%p %p %u stub!\n", iface, command_list, topology);
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_CreateComputePipelineFromElf(
+        IAmdExtD3DDevice8 *iface, AmdExtD3DPipelineElfInfo *create_info, REFIID iid,
+        void **pipeline_state)
+{
+    FIXME("%p %p %s %p stub!\n", iface, create_info, debugstr_guid(iid), pipeline_state);
+    return E_NOTIMPL;
+}
+
+static void STDMETHODCALLTYPE amd_ext_device_SetKernelArguments(
+        IAmdExtD3DDevice8 *iface, ID3D12GraphicsCommandList *command_list, ULONG first, ULONG count,
+        const void *values)
+{
+    FIXME("%p %p %lu %lu %p stub!\n", iface, command_list, first, count, values);
+}
+
+static void STDMETHODCALLTYPE amd_ext_device_GetGpuRtVersion(IAmdExtD3DDevice8 *iface, AmdExtD3DGpuRtVersion *version)
+{
+    TRACE("%p %p\n", iface, version);
+    if (version) *version = (AmdExtD3DGpuRtVersion){0};
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_CreateComputePipelineCrossCompile(
+        IAmdExtD3DDevice8 *iface, const AmdExtD3DPipelineCrossCompileInfo *create_info, REFIID iid,
+        void **pipeline_state)
+{
+    FIXME("%p %p %s %p stub!\n", iface, create_info, debugstr_guid(iid), pipeline_state);
+    return E_NOTIMPL;
+}
+
+static HRESULT STDMETHODCALLTYPE amd_ext_device_GetWaveMatrixProperties(
+        IAmdExtD3DDevice8 *iface, SIZE_T *count, AmdExtWaveMatrixProperties *properties)
+{
+    static const AmdExtWaveMatrixProperties fp8_properties =
+    {
+        16, 16, 16, AMD_EXT_WMMA_TYPE_FP8, AMD_EXT_WMMA_TYPE_FP8,
+        AMD_EXT_WMMA_TYPE_FP32, AMD_EXT_WMMA_TYPE_FP32, FALSE
+    };
+    struct amd_ext_device *device = impl_from_IAmdExtD3DDevice8(iface);
+    SIZE_T format_count = !!device->fp8_supported;
+
+    TRACE("%p %p %p, native FP8 %d.\n", iface, count, properties, device->fp8_supported);
+
+    if (!count) return E_INVALIDARG;
+    if (properties && format_count)
+    {
+        if (!*count) return E_INVALIDARG;
+        *properties = fp8_properties;
+    }
+    *count = format_count;
+    return S_OK;
+}
+
+static const struct IAmdExtD3DDevice8Vtbl amd_ext_device_vtable =
+{
+    amd_ext_device_QueryInterface,
+    amd_ext_device_AddRef,
+    amd_ext_device_Release,
+    amd_ext_device_CreateGraphicsPipelineState,
+    amd_ext_device_PushMarker,
+    amd_ext_device_PopMarker,
+    amd_ext_device_SetMarker,
+    amd_ext_device_CheckExtFeatureSupport,
+    amd_ext_device_CreateComputePipelineState,
+    amd_ext_device_CreatePipelineState,
+    amd_ext_device_SetPrimitiveTopology,
+    amd_ext_device_CreateComputePipelineFromElf,
+    amd_ext_device_SetKernelArguments,
+    amd_ext_device_GetGpuRtVersion,
+    amd_ext_device_GetGpuRtVersion,
+    amd_ext_device_CreateComputePipelineCrossCompile,
+    amd_ext_device_GetWaveMatrixProperties,
+};
+
+static BOOL get_shader_caps(IUnknown *outer, BOOL *native_fp8, BOOL *wave_matrix)
+{
+    ID3D12DeviceExt3 *ext;
+
+    if (!outer || FAILED(IUnknown_QueryInterface(outer, &IID_ID3D12DeviceExt3, (void **)&ext))) return FALSE;
+
+    *native_fp8 = ID3D12DeviceExt3_SupportsAGSExtension(ext, D3D12_AGS_EXTENSION_WMMA_FP8_NATIVE);
+    if (wave_matrix) *wave_matrix = ID3D12DeviceExt3_SupportsAGSExtension(ext, D3D12_AGS_EXTENSION_WMMA_FP8);
+    ID3D12DeviceExt3_Release(ext);
+    return TRUE;
+}
+
+static ULONG STDMETHODCALLTYPE amd_ext_factory_AddRef(IAmdExtD3DFactory *iface)
 {
     return 2;
 }
 
-ULONG STDMETHODCALLTYPE AMDExtStub1_Release(IAmdExtStub1 *iface)
+static ULONG STDMETHODCALLTYPE amd_ext_factory_Release(IAmdExtD3DFactory *iface)
 {
     return 1;
 }
 
-HRESULT STDMETHODCALLTYPE AmdExtStub1_QueryInterface2(IAmdExtStub1 *iface, void* unk, REFIID iid, void **out)
+static HRESULT STDMETHODCALLTYPE amd_ext_factory_CreateInterface(IAmdExtD3DFactory *iface, IUnknown *outer,
+                                                                 REFIID iid, void **out)
 {
-    TRACE("%p %p %s %p\n", iface, unk, debugstr_guid(iid), out);
+    TRACE("%p %p %s %p\n", iface, outer, debugstr_guid(iid), out);
 
+    if (!out) return E_POINTER;
     *out = NULL;
-    if(IsEqualGUID(iid, &IID_IAmdExtStub2))
-    {
-        struct AMDExtStub2 *this = calloc(1, sizeof(struct AMDExtStub2));
 
-        this->IAmdExtStub2_iface.lpVtbl = &AMDSTUB2_vtable;
-        this->ref = 1;
-        *out = &this->IAmdExtStub2_iface;
+    if (IsEqualGUID(iid, &IID_IAmdExtD3DShaderIntrinsics))
+    {
+        struct amd_shader_intrinsics *intrinsics;
+
+        if (!(intrinsics = calloc(1, sizeof(*intrinsics)))) return E_OUTOFMEMORY;
+        intrinsics->IAmdExtD3DShaderIntrinsics_iface.lpVtbl = &shader_intrinsics_vtable;
+        intrinsics->ref = 1;
+        get_shader_caps(outer, &intrinsics->native_fp8, &intrinsics->wave_matrix);
+        *out = &intrinsics->IAmdExtD3DShaderIntrinsics_iface;
         return S_OK;
-    } else {
-        FIXME("unknown guid %s\n", debugstr_guid(iid));
     }
 
+    if (is_device_iid(iid))
+    {
+        struct amd_ext_device *device;
+        BOOL native_fp8;
+
+        if (!get_shader_caps(outer, &native_fp8, NULL)) return E_NOINTERFACE;
+        if (!(device = malloc(sizeof(*device)))) return E_OUTOFMEMORY;
+        device->IAmdExtD3DDevice8_iface.lpVtbl = &amd_ext_device_vtable;
+        device->ref = 1;
+        device->fp8_supported = native_fp8;
+        *out = &device->IAmdExtD3DDevice8_iface;
+        return S_OK;
+    }
+
+    FIXME("Unknown interface %s.\n", debugstr_guid(iid));
     return E_NOINTERFACE;
 }
 
-HRESULT STDMETHODCALLTYPE AmdExtStub1_QueryInterface(IAmdExtStub1 *iface, REFIID iid, void **out)
+static HRESULT STDMETHODCALLTYPE amd_ext_factory_QueryInterface(IAmdExtD3DFactory *iface, REFIID iid, void **out)
 {
-    return AmdExtStub1_QueryInterface2(iface, NULL, iid, out);
+    if (!out) return E_POINTER;
+    if (IsEqualGUID(iid, &IID_IUnknown) || IsEqualGUID(iid, &IID_IAmdExtD3DFactory))
+    {
+        *out = iface;
+        IAmdExtD3DFactory_AddRef(iface);
+        return S_OK;
+    }
+
+    /* Preserve the shader intrinsics interface exposed by the original factory stub. */
+    if (IsEqualGUID(iid, &IID_IAmdExtD3DShaderIntrinsics))
+        return amd_ext_factory_CreateInterface(iface, NULL, iid, out);
+
+    *out = NULL;
+    return E_NOINTERFACE;
 }
 
-static const struct IAmdExtStub1Vtbl AMDSTUB1_vtable = {
-    AmdExtStub1_QueryInterface,
-    AMDExtStub1_AddRef,
-    AMDExtStub1_Release,
-    AmdExtStub1_QueryInterface2
+static const struct IAmdExtD3DFactoryVtbl amd_ext_factory_vtable =
+{
+    amd_ext_factory_QueryInterface,
+    amd_ext_factory_AddRef,
+    amd_ext_factory_Release,
+    amd_ext_factory_CreateInterface,
 };
 
-static struct AMDExtStub1 amd_ext_stub1 =
-{
-    .IAmdExtStub1_iface = { &AMDSTUB1_vtable },
-};
+static IAmdExtD3DFactory amd_ext_factory = { &amd_ext_factory_vtable };
 
 LUID get_luid(IUnknown *outer)
 {
@@ -303,8 +544,8 @@ HRESULT CDECL AmdExtD3DCreateInterface(IUnknown *outer, REFIID iid, void **obj)
         return S_OK;
     } else if (IsEqualGUID(iid, &IID_IAmdExtAntiLagApi)) {
         return ID3D12Device_QueryInterface((ID3D12Device *)outer, &IID_IAmdExtAntiLagApi, obj);
-    } else if(IsEqualGUID(iid, &IID_IAmdExtStub1)) {
-        *obj = &amd_ext_stub1;
+    } else if (IsEqualGUID(iid, &IID_IAmdExtD3DFactory)) {
+        *obj = &amd_ext_factory;
         return S_OK;
     } else {
         FIXME("unknown guid: %s\n", debugstr_guid(iid));
