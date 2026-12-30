@@ -7383,8 +7383,12 @@ static NTSTATUS cancel_io( HANDLE handle, IO_STATUS_BLOCK *io, IO_STATUS_BLOCK *
     HANDLE cancel_handle;
     unsigned int status;
 
-    if (ac_odyssey && !cancel_async_file_read( handle, NULL ))
-        return (io_status->Status = STATUS_SUCCESS);
+    if (ac_odyssey && !cancel_async_file_read( handle, io ))
+    {
+        io_status->Status = STATUS_SUCCESS;
+        io_status->Information = 0;
+        return STATUS_SUCCESS;
+    }
 
     SERVER_START_REQ( cancel_async )
     {
@@ -7430,9 +7434,6 @@ NTSTATUS WINAPI NtCancelIoFile( HANDLE handle, IO_STATUS_BLOCK *io_status )
 NTSTATUS WINAPI NtCancelIoFileEx( HANDLE handle, IO_STATUS_BLOCK *io, IO_STATUS_BLOCK *io_status )
 {
     TRACE( "%p %p %p\n", handle, io, io_status );
-
-    if (ac_odyssey && !cancel_async_file_read( handle, io ))
-        return (io_status->Status = STATUS_SUCCESS);
 
     return cancel_io( handle, io, io_status, FALSE );
 }
